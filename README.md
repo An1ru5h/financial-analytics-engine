@@ -67,7 +67,7 @@ The relational database architecture is modeled around two core entities:
 
 ### 1. Clone the Repository
 ```bash
-[git clone https://github.com/<your-username>/financial-analytics-engine.git](https://github.com/An1ru5h/financial-analytics-engine/tree/main)
+git clone https://github.com/An1ru5h/financial-analytics-engine.git
 cd financial-analytics-engine
 ```
 

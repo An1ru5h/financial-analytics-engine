@@ -1,0 +1,15 @@
+{
+  "name": "sidwell-v1",
+  "version": "1.0.0",
+  "scripts": {
+    "start": "concurrently \"npm run start-backend\" \"npm run start-frontend\"",
+    "start-backend": "cd backend && .\\venv\\Scripts\\activate && uvicorn app.main:app --reload",
+    "start-frontend": "cd frontend && npm start",
+    "build": "npm run build:frontend",
+    "build:frontend": "cd frontend && npm run build",
+    "deploy:hosting": "npm run build:frontend && firebase deploy --only hosting"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  }
+}

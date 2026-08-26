@@ -1,0 +1,44 @@
+# Environment variables & Secrets
+.env
+.env.*
+*.env
+
+# Python
+venv/
+.venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.sqlite3
+*.db
+.pytest_cache/
+
+# Node & Frontend
+node_modules/
+/build
+frontend/build/
+frontend/node_modules/
+.eslintcache
+.npm
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Logs
+logs/
+*.log
+firebase-debug.log*
+firebase-debug.*.log*
+
+# Firebase & IDE
+.firebase/
+.agents/
+agent/
+skills-lock.json
+.claude/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+

@@ -5,6 +5,9 @@
 [![React](https://img.shields.io/badge/React-19.0+-61DAFB.svg?logo=react&logoColor=black)](https://react.dev/)
 [![SQLite](https://img.shields.io/badge/Database-SQLite%20%2F%20SQLAlchemy-003B57.svg?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
 [![Firebase](https://img.shields.io/badge/Hosting-Firebase-FFCA28.svg?logo=firebase&logoColor=black)](https://firebase.google.com/)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-sidwell.web.app-4285F4.svg?logo=google-chrome&logoColor=white)](https://sidwell.web.app)
+
+> **Live Application**: 🌐 [https://sidwell.web.app](https://sidwell.web.app)
 
 > An end-to-end financial data analytics and intelligence platform designed to automate financial data ingestion, perform multi-dimensional Budget vs. Actual variance analysis, and provide interactive insights via analytical dashboards and natural language querying.
 

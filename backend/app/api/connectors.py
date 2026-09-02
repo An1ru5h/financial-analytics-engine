@@ -164,6 +164,13 @@ def delete_connector(connector_id: str):
 @router.get("/tables")
 def get_tables(db: Session = Depends(get_db)):
     tx_count = db.query(Transaction).count()
+    if tx_count == 0:
+        try:
+            from seed import seed_data
+            seed_data(db_session=db)
+            tx_count = db.query(Transaction).count()
+        except Exception as e:
+            print(f"Auto seed error: {e}")
     budget_count = db.query(Budget).count()
     
     built_in = [

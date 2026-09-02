@@ -21,3 +21,12 @@ async def upload_financial_data(
         return {"message": "Data ingested successfully", "records_inserted": records_inserted}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+@router.post("/seed")
+def trigger_seed(db: Session = Depends(get_db)):
+    try:
+        from seed import seed_data
+        seed_data(db_session=db, force_recreate=True)
+        return {"status": "success", "message": "Database seeded with synthetic Q1/Q2 2026 financial records"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to seed: {str(e)}")

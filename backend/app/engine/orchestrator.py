@@ -95,13 +95,13 @@ Rules:
                 "plan": plan.model_dump(),
                 "pushdown_sql": pushdown_sql,
                 "audit_metadata": {
-                    "execution_mode": "Zero-Copy In-VPC Pushdown",
-                    "target_warehouse": "Snowflake (FINANCE_ENTERPRISE_PROD)",
+                    "execution_mode": "Direct Analytical Pushdown",
+                    "target_warehouse": "Analytics Mart (SQL Pushdown)",
                     "trace_id": query_trace_id,
                     "timestamp": datetime.datetime.utcnow().isoformat() + "Z",
                     "raw_rows_egressed": 0,
                     "summary_rows_returned": len(data.get("drivers", data.get("breakdown", []))),
-                    "sox_compliance": "SOX 404 Lineage Verified"
+                    "audit_compliance": "Audit Lineage Verified"
                 },
                 "evidence": f"Executed a {plan.analysis} analysis via deterministic in-warehouse pushdown."
             }

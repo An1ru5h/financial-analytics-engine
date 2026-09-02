@@ -1,18 +1,40 @@
-from fastapi import FastAPI
-from app.db.session import engine
+import os
+from fastapi import FastAPI, Depends
+from sqlalchemy.orm import Session
+from sqlalchemy import text
+from app.db.session import engine, get_db, SessionLocal
 from app.db import models
 from fastapi.middleware.cors import CORSMiddleware
 from app.api import ingestion, analysis, chat, connectors
+from app.core.config import settings
 
 # Create database tables
 models.Base.metadata.create_all(bind=engine)
 
-app = FastAPI(title="Sidwell Financial Engine", version="1.0.0")
+# Auto seed if empty
+try:
+    with SessionLocal() as db_init:
+        if db_init.query(models.Transaction).first() is None:
+            import sys
+            backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            if backend_dir not in sys.path:
+                sys.path.insert(0, backend_dir)
+            from seed import seed_data
+            seed_data(db_session=db_init)
+except Exception as e:
+    print(f"Auto-seed notification: {e}")
 
-# CORS middleware for frontend and cloud deployments
+app = FastAPI(
+    title=settings.PROJECT_NAME,
+    version=settings.VERSION,
+    docs_url="/docs",
+    redoc_url="/redoc"
+)
+
+# Dynamic CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["*"],  # Allows local dev and cloud previews
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -25,8 +47,28 @@ app.include_router(connectors.router)
 
 @app.get("/")
 def read_root():
-    return {"message": "Welcome to Sidwell Financial Engine API"}
+    return {
+        "service": settings.PROJECT_NAME,
+        "version": settings.VERSION,
+        "environment": settings.ENVIRONMENT,
+        "status": "operational"
+    }
 
 @app.get("/api/health")
-def health_check():
-    return {"status": "ok", "service": "sidwell-backend"}
+def health_check(db: Session = Depends(get_db)):
+    try:
+        # Check database connectivity
+        db.execute(text("SELECT 1"))
+        db_status = "healthy"
+    except Exception as e:
+        db_status = f"degraded: {str(e)}"
+        
+    return {
+        "status": "ok",
+        "service": "sidwell-backend",
+        "environment": settings.ENVIRONMENT,
+        "database": {
+            "status": db_status,
+            "engine": engine.dialect.name
+        }
+    }

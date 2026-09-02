@@ -26,7 +26,7 @@ class TestConnectionRequest(BaseModel):
     host: str
     database: str
     warehouse: Optional[str] = "COMPUTE_WH"
-    auth_method: Optional[str] = "Private Key (Zero-Copy Pushdown)"
+    auth_method: Optional[str] = "Private Key (Direct Pushdown)"
 
 class ConnectorCreateRequest(BaseModel):
     name: str
@@ -34,7 +34,7 @@ class ConnectorCreateRequest(BaseModel):
     host: str
     database: str
     warehouse: Optional[str] = "COMPUTE_WH"
-    auth_method: Optional[str] = "Private Key (Zero-Copy Pushdown)"
+    auth_method: Optional[str] = "Private Key (Direct Pushdown)"
 
 class ConnectorUpdateRequest(BaseModel):
     name: Optional[str] = None
@@ -70,11 +70,11 @@ class RowUpdateRequest(BaseModel):
 CONNECTORS_DB: List[Dict[str, Any]] = [
     {
         "id": "snowflake-primary",
-        "name": "Production Snowflake Warehouse",
+        "name": "Snowflake Analytics Mart (Staging)",
         "type": "Snowflake",
-        "status": "Connected (Zero-Copy Pushdown)",
+        "status": "Connected (Direct Pushdown)",
         "host": "xy12345.us-east-1.snowflakecomputing.com",
-        "database": "FINANCE_ENTERPRISE_PROD",
+        "database": "FINANCE_ANALYTICS_MART",
         "latency_ms": 18,
         "zero_copy_active": True,
         "last_sync": "Live Pushdown (0s)"
@@ -125,7 +125,7 @@ def create_connector(req: ConnectorCreateRequest):
         "id": new_id,
         "name": req.name.strip() or f"{req.type} Cluster",
         "type": req.type,
-        "status": "Connected (Zero-Copy Pushdown)",
+        "status": "Connected (Direct Pushdown)",
         "host": req.host,
         "database": req.database,
         "latency_ms": 15,
@@ -169,7 +169,7 @@ def get_tables(db: Session = Depends(get_db)):
     built_in = [
         {
             "name": "transactions",
-            "source": "Snowflake: FINANCE_ENTERPRISE_PROD.PUBLIC.TRANSACTIONS",
+            "source": "Analytics Mart: FINANCE_MART.PUBLIC.TRANSACTIONS",
             "type": "Fact Table (General Ledger)",
             "row_count": tx_count,
             "is_system": True,
@@ -187,7 +187,7 @@ def get_tables(db: Session = Depends(get_db)):
         },
         {
             "name": "budgets",
-            "source": "Snowflake: FINANCE_ENTERPRISE_PROD.PUBLIC.BUDGETS",
+            "source": "Analytics Mart: FINANCE_MART.PUBLIC.BUDGETS",
             "type": "Planning & Targets (EPM / FP&A)",
             "row_count": budget_count,
             "is_system": True,
@@ -469,7 +469,7 @@ def test_connection(req: TestConnectionRequest):
     time.sleep(0.4)
     # Validate basic host/db format
     if not req.host or not req.database:
-        raise HTTPException(status_code=400, detail="Host and Database are required to initiate zero-copy handshake.")
+        raise HTTPException(status_code=400, detail="Host and Database are required to initiate connection test.")
     
     # Platform-tailored latency and capabilities
     latency_map = {
@@ -484,13 +484,13 @@ def test_connection(req: TestConnectionRequest):
 
     return {
         "success": True,
-        "message": f"Verified zero-copy pushdown handshake with {req.type} ({req.database}). VPC query engine connected.",
+        "message": f"Verified analytical pushdown connection with {req.type} ({req.database}). Query engine connected.",
         "latency_ms": simulated_latency,
         "diagnostics": {
             "tls_version": "TLSv1.3 (ChaCha20-Poly1305)",
             "auth_status": "Private Key Validated (Role: FIN_PUSH_EXEC)",
-            "warehouse_status": "ONLINE (Cluster auto-scaling ready)",
-            "zero_copy_policy": "In-VPC compute active | 0 rows egressed"
+            "warehouse_status": "ONLINE (Cluster ready)",
+            "governance_policy": "Direct analytical pushdown active | 0 raw rows egressed"
         }
     }
 

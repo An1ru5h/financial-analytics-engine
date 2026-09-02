@@ -80,11 +80,11 @@ function ChatMessage({ message }) {
     const filename = `sidwell_executive_brief_${new Date().toISOString().slice(0, 10)}.md`;
     let report = `# SIDWELL EXECUTIVE FINANCIAL INTELLIGENCE BRIEF\n`;
     report += `Date Generated: ${new Date().toLocaleString()}\n`;
-    report += `SOX 404 Audit Trace: ${message.audit_metadata?.trace_id || 'SF-VPC-AUTHENTICATED'}\n`;
-    report += `Warehouse: ${message.audit_metadata?.target_warehouse || 'Snowflake Enterprise Mart'}\n\n`;
+    report += `Audit Lineage Trace: ${message.audit_metadata?.trace_id || 'AUDIT-TRACE-ACTIVE'}\n`;
+    report += `Warehouse / Data Mart: ${message.audit_metadata?.target_warehouse || 'Analytics Mart'}\n\n`;
     report += `## 1. Executive Findings & Decision Framework\n${message.content}\n\n`;
     if (message.pushdown_sql) {
-      report += `## 2. In-Warehouse Pushdown SQL (Zero Raw Data Egress Proof)\n\`\`\`sql\n${message.pushdown_sql}\n\`\`\`\n\n`;
+      report += `## 2. In-Warehouse Pushdown SQL (Lineage Proof)\n\`\`\`sql\n${message.pushdown_sql}\n\`\`\`\n\n`;
     }
     if (message.plan) {
       report += `## 3. Deterministic DSL Execution Plan\n\`\`\`json\n${JSON.stringify(message.plan, null, 2)}\n\`\`\`\n`;
@@ -351,7 +351,7 @@ function ChatMessage({ message }) {
                 className="text-xs font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg transition-colors border border-slate-200/80 shadow-2xs"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                {showEvidence ? 'Hide Audit & Lineage Proof' : 'View Zero-Copy Audit & Lineage Proof'}
+                {showEvidence ? 'Hide Audit & Lineage Proof' : 'View Audit & Lineage Proof'}
               </button>
             )}
 
@@ -371,14 +371,14 @@ function ChatMessage({ message }) {
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
                 <div className="flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                  <span className="font-sans font-bold text-white text-xs">Zero-Copy In-VPC Execution</span>
+                  <span className="font-sans font-bold text-white text-xs">Direct Analytical Pushdown</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-950 text-emerald-400 border border-emerald-800 font-sans font-semibold">
                     0 Raw Rows Egressed
                   </span>
                   <span className="px-2 py-0.5 rounded text-[10px] bg-slate-800 text-slate-300 font-sans">
-                    SOX 404 Verified
+                    Audit Lineage Verified
                   </span>
                 </div>
               </div>
@@ -387,7 +387,7 @@ function ChatMessage({ message }) {
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 font-sans text-[11px] bg-slate-950/60 p-3 rounded-xl border border-slate-800/80">
                 <div>
                   <span className="text-slate-500 block text-[10px] uppercase">Warehouse</span>
-                  <span className="text-slate-200 font-semibold">{message.audit_metadata?.target_warehouse || 'Snowflake (PROD)'}</span>
+                  <span className="text-slate-200 font-semibold">{message.audit_metadata?.target_warehouse || 'Analytics Mart'}</span>
                 </div>
                 <div>
                   <span className="text-slate-500 block text-[10px] uppercase">Trace ID</span>

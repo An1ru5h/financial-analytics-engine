@@ -7,14 +7,17 @@ import random
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from app.db.session import SessionLocal, engine, Base
-from app.db.models import Transaction, Budget
+def seed_data(db_session=None, force_recreate=False):
+    if force_recreate:
+        Base.metadata.drop_all(bind=engine)
+    Base.metadata.create_all(bind=engine)
 
-# Recreate the database tables
-Base.metadata.drop_all(bind=engine)
-Base.metadata.create_all(bind=engine)
-
-def seed_data():
-    db = SessionLocal()
+    close_db = False
+    if db_session is None:
+        db = SessionLocal()
+        close_db = True
+    else:
+        db = db_session
     try:
         departments = ["Sales", "Engineering", "Marketing", "HR", "Finance"]
         categories_exp = ["Software", "Hardware", "Travel", "Consulting", "Payroll", "Cloud"]
@@ -92,7 +95,8 @@ def seed_data():
         db.commit()
         print("Database successfully seeded with Revenue and Expense data for Jan-Jun 2026!")
     finally:
-        db.close()
+        if close_db:
+            db.close()
 
 if __name__ == "__main__":
-    seed_data()
+    seed_data(force_recreate=True)

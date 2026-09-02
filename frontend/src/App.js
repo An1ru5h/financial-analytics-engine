@@ -15,12 +15,12 @@ function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isHovered, setIsHovered] = useState(false);
   const [currentView, setCurrentView] = useState('chat');
-  
+
   // Auth state
   const [user, setUser] = useState(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
-  
+
   const messagesEndRef = useRef(null);
 
   // Listen to Firebase auth changes
@@ -41,7 +41,7 @@ function App() {
 
   const handleSendMessage = async (text) => {
     if (!text.trim()) return;
-    
+
     const userMsg = { role: 'user', content: text };
     setMessages(prev => [...prev, userMsg]);
     setInputValue('');
@@ -50,17 +50,17 @@ function App() {
     try {
       const response = await fetch(API_ENDPOINTS.chat, {
         method: "POST",
-        headers: { 
+        headers: {
           "Content-Type": "application/json",
           ...(user ? { "Authorization": `Bearer ${await user.getIdToken()}` } : {})
         },
         body: JSON.stringify({ message: text })
       });
-      
+
       if (!response.ok) throw new Error("API Request Failed");
-      
+
       const result = await response.json();
-      
+
       const sidwellMsg = {
         role: 'assistant',
         content: result.text,
@@ -70,7 +70,7 @@ function App() {
         audit_metadata: result.audit_metadata,
         evidence: result.evidence
       };
-      
+
       setMessages(prev => [...prev, sidwellMsg]);
     } catch (err) {
       setMessages(prev => [...prev, {
@@ -96,21 +96,20 @@ function App() {
 
   return (
     <div className="flex h-screen bg-white font-sans text-gray-900">
-      
+
       {/* Sidebar - Smooth Slow ChatGPT-style Hover Animation */}
-      <div 
+      <div
         onMouseEnter={() => { if (!isSidebarOpen) setIsHovered(true); }}
         onMouseLeave={() => { if (!isSidebarOpen) setIsHovered(false); }}
-        className={`bg-slate-50/95 backdrop-blur-md border-r border-slate-200/80 flex flex-col transition-[width,box-shadow,background-color] duration-500 ease-in-out overflow-hidden shrink-0 ${
-          isExpanded ? 'w-64' : 'w-[68px]'
-        } ${!isSidebarOpen && isHovered ? 'shadow-2xl z-30' : ''}`}
+        className={`bg-slate-50/95 backdrop-blur-md border-r border-slate-200/80 flex flex-col transition-[width,box-shadow,background-color] duration-500 ease-in-out overflow-hidden shrink-0 ${isExpanded ? 'w-64' : 'w-[68px]'
+          } ${!isSidebarOpen && isHovered ? 'shadow-2xl z-30' : ''}`}
       >
-        
+
         {/* Brand Header */}
         <div className="h-16 px-4 border-b border-slate-200/60 flex items-center justify-between whitespace-nowrap overflow-hidden">
           <div className="flex items-center min-w-0">
             {/* S Logo (Always fixed in place at the exact same location) */}
-            <div 
+            <div
               onClick={() => { if (!isSidebarOpen) setIsSidebarOpen(true); }}
               className="w-8 h-8 rounded-lg bg-gradient-to-tr from-blue-700 to-indigo-600 flex items-center justify-center text-white font-bold text-sm shadow-xs shrink-0 cursor-pointer"
               title={isSidebarOpen ? "Sidwell Finance" : "Click to pin sidebar"}
@@ -123,9 +122,9 @@ function App() {
               <span className="font-bold tracking-tight text-slate-900 text-base">SIDWELL</span>
             </div>
           </div>
-          
+
           {/* Pin / Collapse Toggle Button */}
-          <button 
+          <button
             onClick={() => {
               if (isSidebarOpen) {
                 setIsSidebarOpen(false);
@@ -134,43 +133,40 @@ function App() {
                 setIsSidebarOpen(true);
               }
             }}
-            className={`text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-200/60 transition-all duration-500 shrink-0 ${
-              isExpanded ? 'opacity-100 scale-100' : 'opacity-0 scale-75 pointer-events-none'
-            }`}
+            className={`text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-200/60 transition-all duration-500 shrink-0 ${isExpanded ? 'opacity-100 scale-100' : 'opacity-0 scale-75 pointer-events-none'
+              }`}
             title={isSidebarOpen ? "Collapse sidebar" : "Pin sidebar open"}
           >
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`transition-transform duration-500 ${isSidebarOpen ? 'rotate-0' : 'rotate-180'}`}>
-              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
-              <line x1="9" y1="3" x2="9" y2="21"/>
+              <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+              <line x1="9" y1="3" x2="9" y2="21" />
             </svg>
           </button>
         </div>
 
         {/* Action Button */}
         <div className="p-3">
-          <button 
+          <button
             onClick={() => { setMessages([]); setCurrentView('chat'); }}
-            className={`w-full flex items-center text-sm font-medium rounded-xl transition-all duration-500 shadow-xs border overflow-hidden ${
-              isExpanded ? 'p-2.5 justify-start' : 'h-10 justify-center'
-            } ${
-              currentView === 'chat' && messages.length === 0 
-                ? 'bg-blue-600 text-white border-blue-600 shadow-blue-500/20' 
+            className={`w-full flex items-center text-sm font-medium rounded-xl transition-all duration-500 shadow-xs border overflow-hidden ${isExpanded ? 'p-2.5 justify-start' : 'h-10 justify-center'
+              } ${currentView === 'chat' && messages.length === 0
+                ? 'bg-blue-600 text-white border-blue-600 shadow-blue-500/20'
                 : 'bg-white hover:bg-slate-100 text-slate-800 border-slate-200 hover:border-slate-300'
-            }`}
+              }`}
             title="New Analysis"
           >
             <div className="w-5 h-5 flex items-center justify-center shrink-0">
-              <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+              <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14" /><path d="M5 12h14" /></svg>
             </div>
             <span className={`transition-all duration-500 ease-in-out whitespace-nowrap overflow-hidden text-left ${isExpanded ? 'opacity-100 max-w-[130px] ml-2' : 'opacity-0 max-w-0 ml-0 pointer-events-none'}`}>
               New Analysis
             </span>
           </button>
         </div>
-        
+
         {/* Navigation & Recent History */}
         <div className="px-3 flex-1 overflow-y-auto overflow-x-hidden flex flex-col space-y-5">
-          
+
           {/* Main Navigation */}
           <div className="space-y-1">
             <div className={`transition-all duration-500 ease-in-out overflow-hidden whitespace-nowrap px-1 ${isExpanded ? 'opacity-100 max-h-6 mb-1.5' : 'opacity-0 max-h-0 pointer-events-none'}`}>
@@ -178,19 +174,17 @@ function App() {
             </div>
 
             {/* Chat Nav Item */}
-            <button 
+            <button
               onClick={() => setCurrentView('chat')}
-              className={`w-full flex items-center rounded-lg transition-all duration-500 overflow-hidden ${
-                isExpanded ? 'p-2 justify-start text-sm font-medium' : 'h-10 justify-center'
-              } ${
-                currentView === 'chat' 
-                  ? 'bg-slate-200/80 text-slate-900 font-semibold' 
+              className={`w-full flex items-center rounded-lg transition-all duration-500 overflow-hidden ${isExpanded ? 'p-2 justify-start text-sm font-medium' : 'h-10 justify-center'
+                } ${currentView === 'chat'
+                  ? 'bg-slate-200/80 text-slate-900 font-semibold'
                   : 'text-slate-600 hover:bg-slate-200/50 hover:text-slate-900'
-              }`}
+                }`}
               title="Finance Chat"
             >
               <div className="w-5 h-5 flex items-center justify-center shrink-0">
-                <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
               </div>
               <span className={`transition-all duration-500 ease-in-out whitespace-nowrap overflow-hidden text-left ${isExpanded ? 'opacity-100 max-w-[130px] ml-2' : 'opacity-0 max-w-0 ml-0 pointer-events-none'}`}>
                 Finance Chat
@@ -198,15 +192,13 @@ function App() {
             </button>
 
             {/* Company Data Cloud Nav Item */}
-            <button 
+            <button
               onClick={() => setCurrentView('database')}
-              className={`w-full flex items-center rounded-lg transition-all duration-500 overflow-hidden relative ${
-                isExpanded ? 'p-2 justify-between text-sm font-medium' : 'h-10 justify-center'
-              } ${
-                currentView === 'database' 
-                  ? 'bg-slate-200/80 text-slate-900 font-semibold' 
+              className={`w-full flex items-center rounded-lg transition-all duration-500 overflow-hidden relative ${isExpanded ? 'p-2 justify-between text-sm font-medium' : 'h-10 justify-center'
+                } ${currentView === 'database'
+                  ? 'bg-slate-200/80 text-slate-900 font-semibold'
                   : 'text-slate-600 hover:bg-slate-200/50 hover:text-slate-900'
-              }`}
+                }`}
               title="Company Data Cloud"
             >
               <div className="flex items-center min-w-0">
@@ -236,18 +228,17 @@ function App() {
             {messages.length > 0 ? (
               <div className="space-y-1">
                 {messages.filter(m => m.role === 'user').slice(-4).map((msg, idx) => (
-                  <button 
+                  <button
                     key={idx}
                     onClick={() => setCurrentView('chat')}
-                    className={`w-full rounded-lg font-medium text-left truncate transition-all duration-500 flex items-center overflow-hidden ${
-                      isExpanded 
-                        ? 'p-2 text-xs text-slate-700 hover:bg-slate-200/60 justify-start' 
-                        : 'h-10 justify-center text-slate-400 hover:bg-slate-200/40'
-                    }`} 
+                    className={`w-full rounded-lg font-medium text-left truncate transition-all duration-500 flex items-center overflow-hidden ${isExpanded
+                      ? 'p-2 text-xs text-slate-700 hover:bg-slate-200/60 justify-start'
+                      : 'h-10 justify-center text-slate-400 hover:bg-slate-200/40'
+                      }`}
                     title={msg.content}
                   >
                     <div className="w-5 h-5 flex items-center justify-center shrink-0">
-                      <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-slate-400"><path d="m21 15-9-9-9 9"/></svg>
+                      <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-slate-400"><path d="m21 15-9-9-9 9" /></svg>
                     </div>
                     <span className={`transition-all duration-500 ease-in-out truncate ${isExpanded ? 'opacity-100 max-w-[150px] ml-2' : 'opacity-0 max-w-0 ml-0 pointer-events-none'}`}>
                       {msg.content}
@@ -258,7 +249,7 @@ function App() {
             ) : (
               <div className="flex items-center text-slate-400 overflow-hidden h-10 px-1">
                 <div className="w-5 h-5 flex items-center justify-center shrink-0">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                  <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
                 </div>
                 <span className={`text-xs italic transition-all duration-500 ease-in-out whitespace-nowrap overflow-hidden ${isExpanded ? 'opacity-100 max-w-[150px] ml-2' : 'opacity-0 max-w-0 ml-0 pointer-events-none'}`}>
                   No active queries
@@ -274,16 +265,15 @@ function App() {
             <div className="relative">
               <button
                 onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-                className={`w-full flex items-center rounded-xl p-2 hover:bg-slate-200/60 transition-all duration-300 ${
-                  isExpanded ? 'justify-between' : 'justify-center'
-                }`}
+                className={`w-full flex items-center rounded-xl p-2 hover:bg-slate-200/60 transition-all duration-300 ${isExpanded ? 'justify-between' : 'justify-center'
+                  }`}
                 title={user.displayName || user.email}
               >
                 <div className="flex items-center min-w-0">
                   {user.photoURL ? (
-                    <img 
-                      src={user.photoURL} 
-                      alt="User Avatar" 
+                    <img
+                      src={user.photoURL}
+                      alt="User Avatar"
                       className="w-7 h-7 rounded-full object-cover shrink-0 ring-1 ring-slate-300"
                     />
                   ) : (
@@ -329,9 +319,8 @@ function App() {
           ) : (
             <button
               onClick={() => setIsAuthModalOpen(true)}
-              className={`w-full flex items-center rounded-xl p-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-xs hover:shadow-md transition-all duration-300 active:scale-[0.98] ${
-                isExpanded ? 'justify-start space-x-2 px-3' : 'justify-center'
-              }`}
+              className={`w-full flex items-center rounded-xl p-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-xs hover:shadow-md transition-all duration-300 active:scale-[0.98] ${isExpanded ? 'justify-start space-x-2 px-3' : 'justify-center'
+                }`}
               title="Sign In with Firebase"
             >
               <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -350,7 +339,7 @@ function App() {
       ) : (
         /* Main Chat Area */
         <div className="flex-1 flex flex-col relative bg-white min-w-0">
-          
+
           {/* Top Bar with Project & Auth Indicators */}
           <div className="h-14 px-6 border-b border-slate-100 flex items-center justify-between shrink-0">
             <div className="flex items-center space-x-2">
@@ -358,28 +347,21 @@ function App() {
               <span className="text-slate-300">/</span>
               <span className="text-xs font-medium text-slate-600">Enterprise Mode</span>
             </div>
-            
-            <div className="flex items-center space-x-3">
-              <div className="flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200/80 text-[11px] text-slate-600 font-medium">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                <span>Firebase: gen-lang-client-0909859049</span>
-              </div>
 
-              {!user ? (
-                <button
-                  onClick={() => setIsAuthModalOpen(true)}
-                  className="text-xs font-semibold text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100/70 px-3 py-1.5 rounded-lg transition"
-                >
-                  Sign In
-                </button>
-              ) : (
-                <div className="flex items-center space-x-2 text-xs text-slate-700 font-medium">
-                  <span>{user.displayName || user.email}</span>
-                </div>
-              )}
-            </div>
+            {!user ? (
+              <button
+                onClick={() => setIsAuthModalOpen(true)}
+                className="text-xs font-semibold text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100/70 px-3 py-1.5 rounded-lg transition"
+              >
+                Sign In
+              </button>
+            ) : (
+              <div className="flex items-center space-x-2 text-xs text-slate-700 font-medium">
+                <span>{user.displayName || user.email}</span>
+              </div>
+            )}
           </div>
-        
+
           {/* Messages / Canvas */}
           <div className="flex-1 overflow-y-auto p-4 md:p-8">
             <div className="max-w-3xl mx-auto h-full flex flex-col">
@@ -390,7 +372,7 @@ function App() {
                   {messages.map((msg, idx) => (
                     <ChatMessage key={idx} message={msg} />
                   ))}
-                  
+
                   {isLoading && (
                     <div className="w-full flex justify-start mb-8">
                       <div className="w-10 h-10 rounded-full bg-gray-100 animate-pulse flex items-center justify-center shrink-0 mr-4"></div>
@@ -423,10 +405,10 @@ function App() {
                 disabled={!inputValue.trim() || isLoading}
                 className="absolute right-3 top-3 p-2 bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:opacity-50 disabled:hover:bg-blue-600 transition-colors"
               >
-                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m22 2-7 20-4-9-9-4Z" /><path d="M22 2 11 13" /></svg>
               </button>
               <div className="text-center mt-2">
-                <span className="text-xs text-gray-400">Sidwell can make mistakes. Verify critical financial data.</span>
+                <span className="text-xs font-semibold text-slate-500 tracking-tight">Sidwell can make mistakes. Verify critical financial data.</span>
               </div>
             </div>
           </div>
@@ -434,8 +416,8 @@ function App() {
       )}
 
       {/* Firebase Authentication Modal */}
-      <AuthModal 
-        isOpen={isAuthModalOpen} 
+      <AuthModal
+        isOpen={isAuthModalOpen}
         onClose={() => setIsAuthModalOpen(false)}
         onAuthSuccess={(loggedInUser) => {
           setUser(loggedInUser);

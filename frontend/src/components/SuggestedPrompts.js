@@ -40,7 +40,7 @@ function SuggestedPrompts({ onSelectPrompt }) {
           <line x1="12" y1="17" x2="12.01" y2="17" />
         </svg>
       ),
-      badge: "Zero-Copy"
+      badge: "Audit Trail"
     },
     {
       title: "Monthly Spend Trajectory",
@@ -65,7 +65,7 @@ function SuggestedPrompts({ onSelectPrompt }) {
           Financial Decision Support
         </div>
         <h1 className="text-xl md:text-2xl font-bold text-slate-900 tracking-tight">How can I help with your financial data today?</h1>
-        <p className="text-xs text-slate-500 max-w-md mx-auto">Deterministic variance analysis, vendor intelligence, and zero-copy audit models.</p>
+        <p className="text-xs text-slate-500 max-w-md mx-auto">Deterministic variance analysis, vendor intelligence, and verified audit lineage.</p>
       </div>
       
       {/* 4 Focused Prompt Cards (2x2 Grid) */}

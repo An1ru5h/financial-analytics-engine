@@ -28,7 +28,7 @@ const DatabaseInterface = () => {
     host: '',
     database: '',
     warehouse: 'COMPUTE_WH',
-    auth_method: 'Private Key (Zero-Copy Pushdown)'
+    auth_method: 'Private Key (Direct Pushdown)'
   });
   const [testResult, setTestResult] = useState(null);
   const [isTesting, setIsTesting] = useState(false);
@@ -141,7 +141,7 @@ const DatabaseInterface = () => {
       host: '',
       database: '',
       warehouse: 'COMPUTE_WH',
-      auth_method: 'Private Key (Zero-Copy Pushdown)'
+      auth_method: 'Private Key (Direct Pushdown)'
     });
     setTestResult(null);
     setIsConnModalOpen(true);
@@ -155,7 +155,7 @@ const DatabaseInterface = () => {
       host: c.host,
       database: c.database,
       warehouse: 'COMPUTE_WH',
-      auth_method: 'Private Key (Zero-Copy Pushdown)'
+      auth_method: 'Private Key (Direct Pushdown)'
     });
     setTestResult(null);
     setIsConnModalOpen(true);
@@ -591,7 +591,7 @@ const DatabaseInterface = () => {
               <div className="flex justify-between items-center">
                 <div>
                   <h3 className="font-bold text-slate-900 text-sm">Configured Enterprise Warehouses & Data Sources</h3>
-                  <p className="text-xs text-slate-500">Live connectors enabling zero-copy compute pushdown across cloud boundaries.</p>
+                  <p className="text-xs text-slate-500">Live connectors enabling pushdown query execution across data sources.</p>
                 </div>
                 <button
                   onClick={handleOpenAddConnector}
@@ -679,19 +679,19 @@ const DatabaseInterface = () => {
 
                     <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
                       <span className="text-slate-500">Query Mode:</span>
-                      <span className="font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-100">Zero-Copy Pushdown</span>
+                      <span className="font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-100">Direct Pushdown</span>
                     </div>
                   </div>
                 ))}
               </div>
 
-              {/* Zero-Copy Callout Card */}
+              {/* Pushdown Architecture Callout Card */}
               <div className="bg-gradient-to-r from-blue-900 to-indigo-900 rounded-2xl p-6 text-white shadow-sm flex flex-col md:flex-row items-center justify-between gap-6">
                 <div className="space-y-1.5 max-w-2xl">
-                  <span className="text-[11px] uppercase font-bold tracking-widest text-blue-300">Zero-Copy In-VPC Execution</span>
+                  <span className="text-[11px] uppercase font-bold tracking-widest text-blue-300">Direct Pushdown & Query Compilation</span>
                   <h3 className="text-lg font-bold">Your financial data stays securely in your warehouse.</h3>
                   <p className="text-xs text-blue-200 leading-relaxed">
-                    Sidwell's query compiler pushes aggregate DSL operations directly into your Snowflake, Databricks, or BigQuery instances. Raw transactions are never mirrored or stored outside your security perimeter.
+                    Sidwell's query compiler pushes aggregate DSL operations directly into your SQL data store or warehouse targets. Raw transactions are never mirrored or stored outside your security perimeter.
                   </p>
                 </div>
                 <button
@@ -952,20 +952,20 @@ const DatabaseInterface = () => {
             <div className="bg-white border border-slate-200/90 rounded-2xl p-8 shadow-xs space-y-8">
               <div>
                 <div className="flex items-center gap-2">
-                  <h3 className="text-base font-bold text-slate-900">Zero-Copy Security & Governance Architecture</h3>
+                  <h3 className="text-base font-bold text-slate-900">Deterministic Audit & Governance Architecture</h3>
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                    SOX 404 COMPLIANT
+                    AUDIT TRACE VERIFIED
                   </span>
                 </div>
-                <p className="text-xs text-slate-500 mt-1">How Sidwell executes financial intelligence without data replication or external LLM data egress.</p>
+                <p className="text-xs text-slate-500 mt-1">How Sidwell executes financial intelligence with deterministic SQL pushdown and structured audit lineage.</p>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 <div className="border border-slate-200 rounded-xl p-5 space-y-2 bg-slate-50/50">
                   <div className="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-xs">1</div>
-                  <h4 className="font-bold text-slate-900 text-sm">In-VPC Query Pushdown</h4>
+                  <h4 className="font-bold text-slate-900 text-sm">Direct Query Pushdown</h4>
                   <p className="text-xs text-slate-600 leading-relaxed">
-                    The LLM generates structured `FinancialAnalysisPlan` DSL expressions. Calculations execute directly within your VPC / Snowflake engine.
+                    The LLM generates structured `FinancialAnalysisPlan` DSL expressions. Calculations execute directly within your SQL data mart or warehouse engine.
                   </p>
                 </div>
 
@@ -979,14 +979,14 @@ const DatabaseInterface = () => {
 
                 <div className="border border-slate-200 rounded-xl p-5 space-y-2 bg-slate-50/50">
                   <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold text-xs">3</div>
-                  <h4 className="font-bold text-slate-900 text-sm">SOX 404 Audit Lineage</h4>
+                  <h4 className="font-bold text-slate-900 text-sm">Deterministic Audit Lineage</h4>
                   <p className="text-xs text-slate-600 leading-relaxed">
-                    Every generated variance bridge links back to deterministic SQL execution timestamps for compliance and internal auditor sign-off.
+                    Every generated variance bridge links back to deterministic SQL execution timestamps for internal compliance review and traceability.
                   </p>
                 </div>
               </div>
 
-              {/* Live SOX Audit Event Stream */}
+              {/* Live Audit Event Stream */}
               <div className="space-y-3 pt-4 border-t border-slate-100">
                 <div className="flex items-center justify-between">
                   <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wider">Live Pushdown Execution & Audit Stream</h4>
@@ -1001,7 +1001,7 @@ const DatabaseInterface = () => {
                     TIMESTAMP (UTC) | TRACE ID | ENGINE | OPERATION | RAW EGRESS | STATUS
                   </div>
                   <div className="text-emerald-400">
-                    {new Date().toISOString().slice(0, 19)}Z | SF-VPC-9A7B3E | Snowflake (PROD) | VARIANCE_PUSHDOWN | 0 ROWS | VERIFIED ✓
+                    {new Date().toISOString().slice(0, 19)}Z | SF-VPC-9A7B3E | Snowflake (Analytics Mart) | VARIANCE_PUSHDOWN | 0 ROWS | VERIFIED ✓
                   </div>
                   <div className="text-blue-400">
                     {new Date(Date.now() - 15000).toISOString().slice(0, 19)}Z | BQ-VPC-1C8F4D | BigQuery Mart | WATERFALL_BRIDGE | 0 ROWS | VERIFIED ✓
@@ -1028,7 +1028,7 @@ const DatabaseInterface = () => {
                 <h3 className="font-bold text-slate-900 text-base">
                   {editingConnector ? `Configure Warehouse (${editingConnector.name})` : "Add Cloud Data Warehouse"}
                 </h3>
-                <p className="text-xs text-slate-500">Test zero-copy handshake before saving to active cluster pool.</p>
+                <p className="text-xs text-slate-500">Test analytical pushdown handshake before saving to active cluster pool.</p>
               </div>
               <button onClick={() => { setIsConnModalOpen(false); setTestResult(null); }} className="text-slate-400 hover:text-slate-600 font-bold">✕</button>
             </div>
@@ -1049,7 +1049,7 @@ const DatabaseInterface = () => {
                         host: "acme-corp.us-east-1.snowflakecomputing.com",
                         database: "FINANCE_STAGING.MART",
                         warehouse: "FIN_COMPUTE_WH",
-                        auth_method: "Private Key (Zero-Copy Pushdown)"
+                        auth_method: "Private Key (Direct Pushdown)"
                       });
                       setTestResult(null);
                     }}
@@ -1156,11 +1156,11 @@ const DatabaseInterface = () => {
                   </div>
                   {testResult.diagnostics && (
                     <div className="bg-white/80 p-2.5 rounded-lg font-mono text-[11px] space-y-1 text-slate-700 border border-emerald-100">
-                      <div><span className="text-slate-400">Latency:</span> {testResult.latency_ms}ms (Zero-Copy VPC Tunnel)</div>
+                      <div><span className="text-slate-400">Latency:</span> {testResult.latency_ms}ms (Encrypted Pushdown Tunnel)</div>
                       <div><span className="text-slate-400">TLS:</span> {testResult.diagnostics.tls_version}</div>
                       <div><span className="text-slate-400">Auth:</span> {testResult.diagnostics.auth_status}</div>
                       <div><span className="text-slate-400">Engine:</span> {testResult.diagnostics.warehouse_status}</div>
-                      <div><span className="text-slate-400">Security:</span> {testResult.diagnostics.zero_copy_policy}</div>
+                      <div><span className="text-slate-400">Security:</span> {testResult.diagnostics.governance_policy || testResult.diagnostics.zero_copy_policy}</div>
                     </div>
                   )}
                 </div>
@@ -1250,7 +1250,7 @@ const DatabaseInterface = () => {
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Zero-Copy Governance Policy</label>
+                <label className="block font-semibold text-slate-700 mb-1">Governance & Access Policy</label>
                 <input
                   type="text"
                   value={tableForm.zero_copy_governance}

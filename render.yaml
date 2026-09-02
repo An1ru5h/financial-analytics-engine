@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: sidwell-backend
+    env: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.10.12
+      - key: ENVIRONMENT
+        value: production
+      - key: CORS_ORIGINS
+        value: http://localhost:3000,https://sidwell.web.app,https://sidwell.firebaseapp.com
+      - key: OPENROUTER_API_KEY
+        sync: false

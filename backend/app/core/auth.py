@@ -1,22 +1,31 @@
 """Authentication + tenancy.
 
-Primary path: verify Firebase ID tokens with the firebase-admin SDK (used when a
-service account is available via GOOGLE_APPLICATION_CREDENTIALS or
-FIREBASE_CREDENTIALS_JSON).
+Primary path (service account available via GOOGLE_APPLICATION_CREDENTIALS or
+FIREBASE_CREDENTIALS_JSON): verify Firebase ID tokens with the firebase-admin SDK.
 
-Fallback path (no service account, e.g. local dev / PoC): verify the token via
-Google's tokeninfo endpoint AND explicitly check `aud == FIREBASE_PROJECT_ID`,
-issuer and expiry. This needs no secret but does one network call per request.
+Default path (no service account — this deployment): verify the ID token's RS256
+signature ourselves against Google's public certs, and check aud/iss/exp/sub.
+This is the standard credential-free verification method Firebase's own docs
+describe, and needs no Application Default Credentials.
+(firebase-admin's `verify_id_token` was tried first but requires ADC even
+without a service account in this SDK version — ADC isn't available here, so
+it always raised `DefaultCredentialsError`. Google's `oauth2.googleapis.com/
+tokeninfo` endpoint was also tried as a fallback but returns 400 for Firebase
+ID tokens — it isn't the right endpoint for them.)
 
 `AUTH_OPTIONAL=true` (default in dev) lets unauthenticated calls through, mapped
 to a shared local organisation so the sample dataset keeps working offline.
 """
 import json
+import os
 import time
 import urllib.request
 import logging
 from typing import Optional
 
+import jwt
+from cryptography import x509
+from cryptography.hazmat.backends import default_backend
 from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
@@ -28,13 +37,24 @@ logger = logging.getLogger(__name__)
 
 _firebase_ready = False
 
+GOOGLE_CERTS_URL = (
+    "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com"
+)
+_certs_cache: dict = {}
+_certs_fetched_at: float = 0.0
+_CERTS_TTL_SECONDS = 3600
+
 
 def _try_init_firebase_admin() -> bool:
+    """Only attempts firebase-admin when a real service-account credential is
+    configured — without one this SDK needs ADC (unavailable here) even just
+    to verify a token, so there is no point initialising it."""
     global _firebase_ready
     if _firebase_ready:
         return True
+    if not (os.getenv("FIREBASE_CREDENTIALS_JSON") or os.getenv("GOOGLE_APPLICATION_CREDENTIALS")):
+        return False
     try:
-        import os
         import firebase_admin
         from firebase_admin import credentials
 
@@ -42,26 +62,17 @@ def _try_init_firebase_admin() -> bool:
             _firebase_ready = True
             return True
 
-        cred = None
         if os.getenv("FIREBASE_CREDENTIALS_JSON"):
             cred = credentials.Certificate(json.loads(os.environ["FIREBASE_CREDENTIALS_JSON"]))
-        elif os.getenv("GOOGLE_APPLICATION_CREDENTIALS"):
+        else:
             cred = credentials.ApplicationDefault()
 
-        # ID-token verification only needs the project id + Google's public keys;
-        # a service-account credential is optional. Initialise with just the
-        # project id when none is available.
-        if not settings.FIREBASE_PROJECT_ID:
-            return False
-        options = {"projectId": settings.FIREBASE_PROJECT_ID}
-        if cred is not None:
-            firebase_admin.initialize_app(cred, options)
-        else:
-            firebase_admin.initialize_app(options=options)
+        options = {"projectId": settings.FIREBASE_PROJECT_ID} if settings.FIREBASE_PROJECT_ID else None
+        firebase_admin.initialize_app(cred, options)
         _firebase_ready = True
         return True
     except Exception as e:  # pragma: no cover - depends on deploy env
-        logger.warning("firebase-admin unavailable, using tokeninfo fallback: %s", e)
+        logger.warning("firebase-admin init failed: %s: %s", type(e).__name__, e)
         return False
 
 
@@ -87,53 +98,70 @@ def _verify_with_admin(token: str) -> Optional[AuthenticatedUser]:
         return None
 
 
-def _verify_with_tokeninfo(token: str) -> Optional[AuthenticatedUser]:
+def _fetch_google_certs(force: bool = False) -> dict:
+    global _certs_cache, _certs_fetched_at
+    if not force and _certs_cache and (time.time() - _certs_fetched_at) < _CERTS_TTL_SECONDS:
+        return _certs_cache
+    req = urllib.request.Request(GOOGLE_CERTS_URL, headers={"User-Agent": "Sidwell-Backend/1.0"})
+    with urllib.request.urlopen(req, timeout=5) as response:
+        _certs_cache = json.loads(response.read().decode("utf-8"))
+        _certs_fetched_at = time.time()
+    return _certs_cache
+
+
+def _verify_manual(token: str) -> Optional[AuthenticatedUser]:
+    """Verify a Firebase ID token's RS256 signature against Google's public
+    certs, plus aud/iss/exp — no service account required."""
+    if not settings.FIREBASE_PROJECT_ID:
+        logger.warning("Cannot verify token: FIREBASE_PROJECT_ID is not set")
+        return None
     try:
-        url = f"https://oauth2.googleapis.com/tokeninfo?id_token={token}"
-        req = urllib.request.Request(url, headers={"User-Agent": "Sidwell-Backend/1.0"})
-        with urllib.request.urlopen(req, timeout=5) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-
-        # Audience must match this Firebase project.
-        if settings.FIREBASE_PROJECT_ID and payload.get("aud") != settings.FIREBASE_PROJECT_ID:
-            logger.warning("Rejected token: aud mismatch")
-            return None
-        # Issuer must be this project's secure token service.
-        expected_iss = f"https://securetoken.google.com/{settings.FIREBASE_PROJECT_ID}"
-        if settings.FIREBASE_PROJECT_ID and payload.get("iss") not in (expected_iss,):
-            logger.warning("Rejected token: iss mismatch")
-            return None
-        # Expiry.
-        try:
-            if int(payload.get("exp", 0)) < int(time.time()):
-                return None
-        except (TypeError, ValueError):
+        header = jwt.get_unverified_header(token)
+        kid = header.get("kid")
+        if not kid:
+            logger.warning("Rejected token: no 'kid' in header")
             return None
 
-        uid = payload.get("user_id") or payload.get("sub")
+        certs = _fetch_google_certs()
+        cert_pem = certs.get(kid)
+        if cert_pem is None:
+            # kid rotated since our last fetch — refresh once and retry.
+            certs = _fetch_google_certs(force=True)
+            cert_pem = certs.get(kid)
+        if cert_pem is None:
+            logger.warning("Rejected token: kid %s not found in Google's certs", kid)
+            return None
+
+        public_key = x509.load_pem_x509_certificate(
+            cert_pem.encode("utf-8"), default_backend()
+        ).public_key()
+
+        payload = jwt.decode(
+            token,
+            key=public_key,
+            algorithms=["RS256"],
+            audience=settings.FIREBASE_PROJECT_ID,
+            issuer=f"https://securetoken.google.com/{settings.FIREBASE_PROJECT_ID}",
+        )
+        uid = payload.get("sub") or payload.get("user_id")
         if not uid:
-            logger.warning("Rejected token: tokeninfo payload had no user_id/sub")
+            logger.warning("Rejected token: no 'sub'/'user_id' claim")
             return None
         return AuthenticatedUser(uid=uid, email=payload.get("email"), name=payload.get("name"))
+    except jwt.ExpiredSignatureError:
+        logger.info("Rejected token: expired")
+        return None
     except Exception as e:
-        logger.warning("tokeninfo verification failed (%s): %s", type(e).__name__, e)
+        logger.warning("Manual token verification failed (%s): %s", type(e).__name__, e)
         return None
 
 
 def verify_token(token: str) -> Optional[AuthenticatedUser]:
-    admin_ready = _try_init_firebase_admin()
-    logger.warning(
-        "verify_token: admin_ready=%s project_id=%r token_prefix=%s...",
-        admin_ready, settings.FIREBASE_PROJECT_ID, token[:12],
-    )
-    if admin_ready:
+    if _try_init_firebase_admin():
         user = _verify_with_admin(token)
         if user:
             return user
-    user = _verify_with_tokeninfo(token)
-    if not user:
-        logger.warning("verify_token: both admin and tokeninfo verification failed")
-    return user
+    return _verify_manual(token)
 
 
 async def get_optional_current_user(

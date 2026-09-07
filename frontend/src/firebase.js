@@ -93,3 +93,14 @@ export const logOut = async () => {
 export const onAuthUserChange = (callback) => {
   return onAuthStateChanged(auth, callback);
 };
+
+/**
+ * Current Firebase ID token, or null when signed out.
+ */
+export const getIdToken = async () => {
+  try {
+    return auth.currentUser ? await auth.currentUser.getIdToken() : null;
+  } catch (e) {
+    return null;
+  }
+};

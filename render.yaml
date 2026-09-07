@@ -1,16 +1,34 @@
+databases:
+  - name: sidwell-appdb
+    plan: free
+
 services:
   - type: web
     name: sidwell-backend
     env: python
     rootDir: backend
     buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
     envVars:
       - key: PYTHON_VERSION
         value: 3.10.12
       - key: ENVIRONMENT
         value: production
+      - key: AUTH_OPTIONAL
+        value: "false"
       - key: CORS_ORIGINS
-        value: http://localhost:3000,https://sidwell.web.app,https://sidwell.firebaseapp.com
+        value: https://sidwell.web.app,https://sidwell.firebaseapp.com
+      - key: FIREBASE_PROJECT_ID
+        value: gen-lang-client-0909859049
+      - key: APP_DATABASE_URL
+        fromDatabase:
+          name: sidwell-appdb
+          property: connectionString
+      - key: APP_SECRET_KEY
+        generateValue: true
       - key: OPENROUTER_API_KEY
+        sync: false
+      # Optional: full Firebase Admin verification (service-account JSON).
+      # Without it the backend falls back to Google tokeninfo + aud/iss/exp checks.
+      - key: FIREBASE_CREDENTIALS_JSON
         sync: false

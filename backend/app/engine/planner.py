@@ -1,0 +1,148 @@
+"""Dynamic query planner.
+
+Turns a natural-language question into an AnalysisPlan, constrained by the
+selected dataset's real, registered schema (field names + semantic roles +
+sampled dimension values + date range). No hard-coded business vocabulary.
+"""
+import json
+import logging
+import os
+from typing import Optional
+
+import polars as pl
+from openai import OpenAI
+
+from app.engine.plan import AnalysisPlan
+
+logger = logging.getLogger(__name__)
+
+client = OpenAI(
+    api_key=os.getenv("OPENROUTER_API_KEY", "mock-key-for-now"),
+    base_url="https://openrouter.ai/api/v1",
+)
+
+PLANNER_MODEL = os.getenv("SIDWELL_PLANNER_MODEL", "meta-llama/llama-3.1-8b-instruct")
+
+
+def _profile_dataset(executor) -> dict:
+    """Cheap schema profile: dimension sample values + date range."""
+    profile = {"dimensions": {}, "date_range": {}}
+    try:
+        sample = executor.connector.read_table(executor.dataset.physical_name, limit=500)
+    except Exception as e:  # pragma: no cover - network/db dependent
+        logger.warning("dataset profiling skipped: %s", e)
+        return profile
+
+    if sample.is_empty():
+        return profile
+
+    for dim in executor.dimensions():
+        if dim in sample.columns:
+            try:
+                uniq = sample[dim].drop_nulls().unique().to_list()
+                if 0 < len(uniq) <= 25:
+                    profile["dimensions"][dim] = [str(v) for v in uniq]
+            except Exception:
+                pass
+
+    for dfield in executor.date_fields():
+        if dfield in sample.columns:
+            try:
+                col = sample[dfield].cast(pl.Date, strict=False).drop_nulls()
+                if len(col):
+                    profile["date_range"][dfield] = [str(col.min()), str(col.max())]
+            except Exception:
+                pass
+    return profile
+
+
+def _system_prompt(executor, profile: dict) -> str:
+    lines = [
+        "You translate a business question into a strict AnalysisPlan for a data engine.",
+        f"Dataset: {executor.dataset.display_name}",
+        "",
+        "Fields (name | role | type):",
+    ]
+    for f in executor.fields:
+        lines.append(f"  - {f.name} | {f.semantic_role} | {f.data_type or 'string'}")
+
+    if profile.get("dimensions"):
+        lines.append("")
+        lines.append("Sample dimension values:")
+        for dim, vals in profile["dimensions"].items():
+            lines.append(f"  - {dim}: {', '.join(vals[:25])}")
+
+    if profile.get("date_range"):
+        lines.append("")
+        for dfield, (lo, hi) in profile["date_range"].items():
+            lines.append(f"Date range of {dfield}: {lo} to {hi}")
+
+    measures = executor.measures() or ["count"]
+    dims = executor.dimensions()
+    dates = executor.date_fields()
+    lines += [
+        "",
+        "Rules:",
+        f"- `measure` must be one of: {', '.join(measures)} or \"count\".",
+        f"- `group_by` entries must be dimension fields: {', '.join(dims) or '(none)'}.",
+        f"- `date_field` (if used) must be one of: {', '.join(dates) or '(none)'}.",
+        "- Only add `filters` for a specifically named entity; never with empty values.",
+        "- 'by X' / 'breakdown by X' => group_by, not filters.",
+        "- 'trend' / 'over time' / 'monthly' => analysis='trend', set date_field, "
+        "and leave group_by empty (the engine buckets by month automatically).",
+        "- 'top N' / 'largest' => analysis='ranking' with limit=N.",
+        "- 'variance' / 'vs budget' / 'vs plan' / 'vs target' => analysis='variance'; "
+        "set target_measure to the field with role 'target' if present.",
+        "- 'waterfall' / 'bridge' => analysis='waterfall'. "
+        "'missing data' / 'anomalies' / 'audit' => analysis='completeness'.",
+        "- Only set `period` when the user asks for a specific timeframe; use ISO "
+        "dates (YYYY-MM-DD) within the date range shown above. Otherwise leave it null.",
+    ]
+    return "\n".join(lines)
+
+
+def _heuristic_plan(executor, question: str) -> AnalysisPlan:
+    q = question.lower()
+    measures = executor.measures()
+    dims = executor.dimensions()
+    dates = executor.date_fields()
+    measure = measures[0] if measures else "count"
+    aggregation = "sum" if measures else "count"
+
+    if any(w in q for w in ("trend", "over time", "monthly", "trajectory", "run-rate", "run rate")) and dates:
+        return AnalysisPlan(analysis="trend", measure=measure, aggregation=aggregation, date_field=dates[0])
+    if executor.target_field() and any(w in q for w in ("variance", "budget", "plan", "target", "vs ")):
+        if any(w in q for w in ("waterfall", "bridge")):
+            return AnalysisPlan(analysis="waterfall", measure=measure, group_by=dims[:1] or None,
+                                target_measure=executor.target_field())
+        if any(w in q for w in ("missing", "anomal", "audit", "unposted", "completeness")):
+            return AnalysisPlan(analysis="completeness", measure=measure, group_by=dims[:1] or None,
+                                target_measure=executor.target_field())
+        return AnalysisPlan(analysis="variance", measure=measure, group_by=dims[:1] or None,
+                            target_measure=executor.target_field())
+    if any(w in q for w in ("top", "largest", "biggest", "rank")):
+        return AnalysisPlan(analysis="ranking", measure=measure, aggregation=aggregation,
+                            group_by=dims[:1] or None, limit=5)
+    if dims:
+        return AnalysisPlan(analysis="breakdown", measure=measure, aggregation=aggregation, group_by=dims[:1])
+    return AnalysisPlan(analysis="total", measure=measure, aggregation=aggregation)
+
+
+def generate_plan(executor, question: str) -> AnalysisPlan:
+    profile = _profile_dataset(executor)
+    try:
+        completion = client.beta.chat.completions.parse(
+            model=PLANNER_MODEL,
+            messages=[
+                {"role": "system", "content": _system_prompt(executor, profile)},
+                {"role": "user", "content": question},
+            ],
+            response_format=AnalysisPlan,
+        )
+        plan = completion.choices[0].message.parsed
+        if plan is None:
+            raise ValueError("planner returned no parsed plan")
+        return plan
+    except Exception as e:
+        logger.warning("planner LLM failed (%s); using heuristic plan", e)
+        return _heuristic_plan(executor, question)

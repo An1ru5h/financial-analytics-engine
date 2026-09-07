@@ -1,54 +1,124 @@
 import json
 import asyncio
 from typing import Optional
-from fastapi import APIRouter, Depends, Query
+
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
+
+from app.db import models
 from app.db.session import get_db
+from app.core.auth import get_current_user
 from app.engine.orchestrator import Orchestrator
-from app.core.auth import get_optional_current_user, AuthenticatedUser
+from app.engine.resolver import get_dataset_context
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
+
 
 class ChatRequest(BaseModel):
     message: str
     session_id: str = "default"
+    dataset_id: Optional[int] = None
+
+
+def _persist(db: Session, user: models.User, req: ChatRequest, result: dict):
+    try:
+        db.add(
+            models.ChatMessageRow(
+                org_id=user.org_id, user_id=user.id, session_id=req.session_id,
+                role="user", content=req.message,
+            )
+        )
+        db.add(
+            models.ChatMessageRow(
+                org_id=user.org_id, user_id=user.id, session_id=req.session_id,
+                role="assistant", content=result.get("text", ""),
+                payload_json={
+                    "data": result.get("data"),
+                    "plan": result.get("plan"),
+                    "pushdown_sql": result.get("pushdown_sql"),
+                    "audit_metadata": result.get("audit_metadata"),
+                    "dataset_id": req.dataset_id,
+                },
+            )
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+
 
 @router.post("/message")
 def send_message(
     req: ChatRequest,
     db: Session = Depends(get_db),
-    user: Optional[AuthenticatedUser] = Depends(get_optional_current_user)
+    user: models.User = Depends(get_current_user),
 ):
-    orchestrator = Orchestrator(db)
-    result = orchestrator.execute_and_explain(req.message)
+    try:
+        ctx = get_dataset_context(db, user.org_id, req.dataset_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+    result = Orchestrator(db).execute_and_explain(req.message, dataset_ctx=ctx)
+    _persist(db, user, req, result)
     return result
+
 
 @router.post("/stream")
 async def stream_message(
     req: ChatRequest,
     db: Session = Depends(get_db),
-    user: Optional[AuthenticatedUser] = Depends(get_optional_current_user)
+    user: models.User = Depends(get_current_user),
 ):
-    """
-    Server-Sent Events (SSE) streaming endpoint for live token streaming.
-    """
-    orchestrator = Orchestrator(db)
-    
+    try:
+        ctx = get_dataset_context(db, user.org_id, req.dataset_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+    result = Orchestrator(db).execute_and_explain(req.message, dataset_ctx=ctx)
+    _persist(db, user, req, result)
+
     async def event_generator():
-        # 1. Run execution
-        result = orchestrator.execute_and_explain(req.message)
         text = result.get("text", "")
-        
-        # Stream text words/tokens with subtle pacing for typewriter effect
         words = text.split(" ")
         for i, word in enumerate(words):
             chunk = word + (" " if i < len(words) - 1 else "")
             yield f"data: {json.dumps({'type': 'token', 'content': chunk})}\n\n"
             await asyncio.sleep(0.015)
-        
-        # Send final metadata and chart payload
-        yield f"data: {json.dumps({'type': 'done', 'data': result.get('data'), 'plan': result.get('plan'), 'pushdown_sql': result.get('pushdown_sql'), 'audit_metadata': result.get('audit_metadata'), 'evidence': result.get('evidence')})}\n\n"
+        yield "data: " + json.dumps(
+            {
+                "type": "done",
+                "data": result.get("data"),
+                "plan": result.get("plan"),
+                "pushdown_sql": result.get("pushdown_sql"),
+                "audit_metadata": result.get("audit_metadata"),
+                "evidence": result.get("evidence"),
+            }
+        ) + "\n\n"
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
+
+
+@router.get("/history")
+def get_history(
+    session_id: Optional[str] = None,
+    limit: int = 100,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+):
+    q = db.query(models.ChatMessageRow).filter(models.ChatMessageRow.org_id == user.org_id)
+    if session_id:
+        q = q.filter(models.ChatMessageRow.session_id == session_id)
+    rows = q.order_by(models.ChatMessageRow.id.desc()).limit(min(limit, 500)).all()
+    rows.reverse()
+    return [
+        {
+            "id": r.id,
+            "session_id": r.session_id,
+            "role": r.role,
+            "content": r.content,
+            "payload": r.payload_json,
+            "created_at": r.created_at.isoformat() if r.created_at else None,
+        }
+        for r in rows
+    ]

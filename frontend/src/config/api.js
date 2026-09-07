@@ -50,7 +50,9 @@ export async function apiFetch(url, { method = 'GET', body, headers = {} } = {})
   }
   if (!res.ok) {
     const detail = (data && data.detail) || res.statusText || 'Request failed';
-    throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
+    const err = new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
+    err.status = res.status;
+    throw err;
   }
   return data;
 }

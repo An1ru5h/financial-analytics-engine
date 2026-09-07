@@ -48,11 +48,16 @@ def _try_init_firebase_admin() -> bool:
         elif os.getenv("GOOGLE_APPLICATION_CREDENTIALS"):
             cred = credentials.ApplicationDefault()
 
-        if cred is None:
+        # ID-token verification only needs the project id + Google's public keys;
+        # a service-account credential is optional. Initialise with just the
+        # project id when none is available.
+        if not settings.FIREBASE_PROJECT_ID:
             return False
-
-        options = {"projectId": settings.FIREBASE_PROJECT_ID} if settings.FIREBASE_PROJECT_ID else None
-        firebase_admin.initialize_app(cred, options)
+        options = {"projectId": settings.FIREBASE_PROJECT_ID}
+        if cred is not None:
+            firebase_admin.initialize_app(cred, options)
+        else:
+            firebase_admin.initialize_app(options=options)
         _firebase_ready = True
         return True
     except Exception as e:  # pragma: no cover - depends on deploy env

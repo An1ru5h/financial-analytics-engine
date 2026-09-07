@@ -42,7 +42,7 @@ const Toast = ({ toast }) =>
     </div>
   ) : null;
 
-const DatabaseInterface = ({ isMobile = false, onNavigateToChat, onDataChanged }) => {
+const DatabaseInterface = ({ isMobile = false, user = null, onRequestSignIn, onNavigateToChat, onDataChanged }) => {
   const [activeTab, setActiveTab] = useState('sources');
   const [sources, setSources] = useState([]);
   const [datasets, setDatasets] = useState([]);
@@ -64,15 +64,15 @@ const DatabaseInterface = ({ isMobile = false, onNavigateToChat, onDataChanged }
       setSources(s || []);
       setDatasets(d || []);
     } catch (e) {
-      notify(`Could not reach backend: ${e.message}`, 'error');
+      if (e.status !== 401) notify(`Could not reach backend: ${e.message}`, 'error');
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    refresh();
-  }, [refresh]);
+    if (user) refresh();
+  }, [refresh, user]);
 
   const afterMutation = async () => {
     await refresh();
@@ -296,6 +296,26 @@ const DatabaseInterface = ({ isMobile = false, onNavigateToChat, onDataChanged }
   const realSources = sources.filter((s) => s.kind !== 'sample');
 
   // ===================================================================
+  if (!user) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center h-full bg-slate-50 p-8 text-center">
+        <div className="w-14 h-14 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center mb-4">
+          <DataCloudIcon size={30} />
+        </div>
+        <h2 className="text-lg font-bold text-slate-900">Sign in to connect your data</h2>
+        <p className="text-sm text-slate-500 max-w-sm mt-1.5">
+          Sidwell keeps every organisation&rsquo;s sources, datasets and history private, so you need to be signed in to manage them.
+        </p>
+        <button
+          onClick={onRequestSignIn}
+          className="mt-5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold"
+        >
+          Sign in
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="flex-1 flex flex-col h-full bg-slate-50 overflow-hidden font-sans relative">
       <Toast toast={toast} />

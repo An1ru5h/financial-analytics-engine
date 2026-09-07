@@ -116,10 +116,11 @@ function App() {
       setMessages(prev => [...prev, sidwellMsg]);
       loadHistory();
     } catch (err) {
-      setMessages(prev => [...prev, {
-        role: 'assistant',
-        content: `Sorry, I couldn't complete that request: ${err.message}`
-      }]);
+      const content = err.status === 401
+        ? 'Please sign in first — Sidwell needs you authenticated to query your data.'
+        : `Sorry, I couldn't complete that request: ${err.message}`;
+      setMessages(prev => [...prev, { role: 'assistant', content }]);
+      if (err.status === 401) setIsAuthModalOpen(true);
     } finally {
       setIsLoading(false);
     }
@@ -431,6 +432,8 @@ function App() {
           {currentView === 'database' ? (
             <DatabaseInterface
               isMobile={isSmallScreen}
+              user={user}
+              onRequestSignIn={() => setIsAuthModalOpen(true)}
               onDataChanged={loadDatasets}
               onNavigateToChat={(prompt, datasetId) => {
                 setCurrentView('chat');

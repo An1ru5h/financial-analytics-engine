@@ -9,7 +9,7 @@ from app.db import models
 from app.db.base import Base
 from app.api import ingestion, chat, sources, datasets
 from app.core.config import settings
-from app.db.sample_sales import seed_sample_sales
+from app.db.sample_sales import seed_sample_sales, TABLE_NAME as SAMPLE_SALES_TABLE, table_exists
 
 # Create database tables (Alembic is the source of truth in prod; this keeps
 # local SQLite dev and fresh deploys working without a migration step).
@@ -77,10 +77,19 @@ def health_check(db: Session = Depends(get_db)):
     except Exception as e:
         db_status = f"degraded: {str(e)}"
 
+    sample_sales_rows = None
+    try:
+        if table_exists(engine):
+            sample_sales_rows = db.execute(text(f"SELECT COUNT(*) FROM {SAMPLE_SALES_TABLE}")).scalar()
+    except Exception:
+        pass
+
     return {
         "status": "ok",
         "service": "sidwell-backend",
+        "build": os.getenv("RENDER_GIT_COMMIT", "local")[:7],
         "environment": settings.ENVIRONMENT,
         "auth_optional": settings.AUTH_OPTIONAL,
         "database": {"status": db_status, "engine": engine.dialect.name},
+        "sample_sales_rows": sample_sales_rows,
     }

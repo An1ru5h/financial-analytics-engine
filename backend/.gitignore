@@ -1,5 +1,6 @@
 .vercel
 .env
+render.env
 venv/
 __pycache__/
 *.pyc

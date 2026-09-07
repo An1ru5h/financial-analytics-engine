@@ -82,7 +82,8 @@ def _verify_with_admin(token: str) -> Optional[AuthenticatedUser]:
             email=decoded.get("email"),
             name=decoded.get("name"),
         )
-    except Exception:
+    except Exception as e:
+        logger.warning("firebase-admin token verification failed (%s): %s", type(e).__name__, e)
         return None
 
 
@@ -111,18 +112,28 @@ def _verify_with_tokeninfo(token: str) -> Optional[AuthenticatedUser]:
 
         uid = payload.get("user_id") or payload.get("sub")
         if not uid:
+            logger.warning("Rejected token: tokeninfo payload had no user_id/sub")
             return None
         return AuthenticatedUser(uid=uid, email=payload.get("email"), name=payload.get("name"))
-    except Exception:
+    except Exception as e:
+        logger.warning("tokeninfo verification failed (%s): %s", type(e).__name__, e)
         return None
 
 
 def verify_token(token: str) -> Optional[AuthenticatedUser]:
-    if _try_init_firebase_admin():
+    admin_ready = _try_init_firebase_admin()
+    logger.warning(
+        "verify_token: admin_ready=%s project_id=%r token_prefix=%s...",
+        admin_ready, settings.FIREBASE_PROJECT_ID, token[:12],
+    )
+    if admin_ready:
         user = _verify_with_admin(token)
         if user:
             return user
-    return _verify_with_tokeninfo(token)
+    user = _verify_with_tokeninfo(token)
+    if not user:
+        logger.warning("verify_token: both admin and tokeninfo verification failed")
+    return user
 
 
 async def get_optional_current_user(

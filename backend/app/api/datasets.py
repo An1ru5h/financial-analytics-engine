@@ -8,6 +8,7 @@ from app.connectors.factory import get_connector
 from app.core.auth import get_current_user
 from app.db import models
 from app.db.session import get_db
+from app.engine.resolver import ensure_sample_source
 
 router = APIRouter(prefix="/api/datasets", tags=["datasets"])
 
@@ -66,6 +67,7 @@ def _serialize(ds: models.Dataset) -> dict:
 
 @router.get("")
 def list_datasets(db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
+    ensure_sample_source(db, user.org_id)
     rows = (
         db.query(models.Dataset)
         .filter(models.Dataset.org_id == user.org_id)

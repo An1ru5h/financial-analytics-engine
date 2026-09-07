@@ -9,6 +9,7 @@ from app.db import models
 from app.db.base import Base
 from app.api import ingestion, chat, sources, datasets
 from app.core.config import settings
+from app.db.sample_sales import seed_sample_sales
 
 # Create database tables (Alembic is the source of truth in prod; this keeps
 # local SQLite dev and fresh deploys working without a migration step).
@@ -28,6 +29,13 @@ try:
             seed_data(db_session=db_init)
 except Exception as e:
     print(f"Auto-seed notification: {e}")
+
+# Auto-seed the larger sample sales dataset (idempotent — no-ops once populated).
+try:
+    n = seed_sample_sales(engine)
+    print(f"Sample sales dataset ready: {n} rows")
+except Exception as e:
+    print(f"Sample sales auto-seed notification: {e}")
 
 app = FastAPI(
     title=settings.PROJECT_NAME,

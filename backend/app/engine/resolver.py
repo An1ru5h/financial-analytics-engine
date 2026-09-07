@@ -36,6 +36,25 @@ _SAMPLE_FIELDS = {
         ("budget_amount", "number", "measure"),
         ("currency", "string", "dimension"),
     ],
+    # A larger, non-financial dataset for exercising the generic engine.
+    "sample_sales_orders": [
+        ("order_date", "date", "date"),
+        ("region", "string", "dimension"),
+        ("channel", "string", "dimension"),
+        ("category", "string", "dimension"),
+        ("product", "string", "dimension"),
+        ("customer_segment", "string", "dimension"),
+        ("units", "number", "measure"),
+        ("revenue", "number", "measure"),
+        ("cost", "number", "measure"),
+        ("revenue_target", "number", "target"),
+    ],
+}
+
+_DISPLAY_NAMES = {
+    "transactions": "Transactions",
+    "budgets": "Budgets",
+    "sample_sales_orders": "Sample Sales Orders (25k rows)",
 }
 
 
@@ -85,7 +104,7 @@ def ensure_sample_source(db: Session, org_id: int) -> models.DataSource:
                 org_id=org_id,
                 data_source_id=src.id,
                 physical_name=physical,
-                display_name=physical.capitalize(),
+                display_name=_DISPLAY_NAMES.get(physical, physical.replace("_", " ").title()),
                 kind="table",
                 schema_snapshot_json={"columns": [f[0] for f in fields]},
             )

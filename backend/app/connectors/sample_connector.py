@@ -13,8 +13,9 @@ from app.connectors.base import (
 )
 from app.db.session import engine as app_engine
 
-# The built-in sample source only exposes these two seeded tables.
-SAMPLE_TABLES = ("transactions", "budgets")
+# The built-in sample source exposes these seeded tables: the classic 2-table
+# financial demo, plus a larger synthetic sales ledger for the generic engine.
+SAMPLE_TABLES = ("transactions", "budgets", "sample_sales_orders")
 
 
 class SampleConnector(SourceConnector):

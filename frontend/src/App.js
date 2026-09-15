@@ -6,7 +6,7 @@ import DatabaseInterface from './components/DatabaseInterface';
 import { DataCloudIcon } from './components/DataCloudIcons';
 import AuthModal from './components/AuthModal';
 import SidwellLogo from './components/SidwellLogo';
-import { onAuthUserChange, logOut } from './firebase';
+import { onAuthUserChange, logOut, completeCustomTokenSignIn } from './firebase';
 import { API_ENDPOINTS, apiFetch } from './config/api';
 
 function App() {
@@ -63,6 +63,12 @@ function App() {
     const handleResize = () => setIsSmallScreen(window.innerWidth < 768);
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  // Finish a sign-in that started on the marketing site (sidwell.ai/signin),
+  // which redirects here with a Firebase custom token in the URL fragment.
+  useEffect(() => {
+    completeCustomTokenSignIn();
   }, []);
 
   // Listen to Firebase auth changes

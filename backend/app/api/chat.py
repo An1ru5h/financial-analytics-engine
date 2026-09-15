@@ -1,5 +1,6 @@
 import json
 import asyncio
+import logging
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -10,8 +11,12 @@ from sqlalchemy.orm import Session
 from app.db import models
 from app.db.session import get_db
 from app.core.auth import get_current_user
+from app.core.config import settings
+from app.core.rate_limit import check_rate_limit
 from app.engine.orchestrator import Orchestrator
 from app.engine.resolver import get_dataset_context
+
+logger = logging.getLogger("sidwell.chat")
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
@@ -46,6 +51,7 @@ def _persist(db: Session, user: models.User, req: ChatRequest, result: dict):
         db.commit()
     except Exception:
         db.rollback()
+        logger.exception("Failed to persist chat message for org_id=%s session_id=%s", user.org_id, req.session_id)
 
 
 @router.post("/message")
@@ -54,12 +60,19 @@ def send_message(
     db: Session = Depends(get_db),
     user: models.User = Depends(get_current_user),
 ):
+    check_rate_limit(f"chat:{user.org_id}", settings.CHAT_RATE_LIMIT_PER_MINUTE)
+
     try:
         ctx = get_dataset_context(db, user.org_id, req.dataset_id)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
-    result = Orchestrator(db).execute_and_explain(req.message, dataset_ctx=ctx)
+    try:
+        result = Orchestrator(db).execute_and_explain(req.message, dataset_ctx=ctx)
+    except Exception:
+        logger.exception("Chat orchestration failed for org_id=%s dataset_id=%s", user.org_id, req.dataset_id)
+        raise HTTPException(status_code=502, detail="Analysis failed — please try again in a moment.")
+
     _persist(db, user, req, result)
     return result
 
@@ -70,12 +83,19 @@ async def stream_message(
     db: Session = Depends(get_db),
     user: models.User = Depends(get_current_user),
 ):
+    check_rate_limit(f"chat:{user.org_id}", settings.CHAT_RATE_LIMIT_PER_MINUTE)
+
     try:
         ctx = get_dataset_context(db, user.org_id, req.dataset_id)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
-    result = Orchestrator(db).execute_and_explain(req.message, dataset_ctx=ctx)
+    try:
+        result = Orchestrator(db).execute_and_explain(req.message, dataset_ctx=ctx)
+    except Exception:
+        logger.exception("Chat orchestration failed for org_id=%s dataset_id=%s", user.org_id, req.dataset_id)
+        raise HTTPException(status_code=502, detail="Analysis failed — please try again in a moment.")
+
     _persist(db, user, req, result)
 
     async def event_generator():

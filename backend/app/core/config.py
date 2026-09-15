@@ -38,12 +38,29 @@ class Settings:
     # and fall back to a shared "local" org. Intended for local development only.
     AUTH_OPTIONAL: bool = os.getenv("AUTH_OPTIONAL", "true").lower() == "true"
 
+    # --- Email sign-in codes (OTP) -----------------------------------------
+    # Resend API key (https://resend.com). Without it, codes are logged rather
+    # than emailed — allowed in dev, refused in production.
+    RESEND_API_KEY: str = os.getenv("RESEND_API_KEY", "")
+    OTP_FROM_EMAIL: str = os.getenv("OTP_FROM_EMAIL", "Sidwell <login@sidwell.ai>")
+    OTP_TTL_SECONDS: int = int(os.getenv("OTP_TTL_SECONDS", "600"))  # 10 minutes
+    OTP_MAX_ATTEMPTS: int = int(os.getenv("OTP_MAX_ATTEMPTS", "5"))
+    OTP_RESEND_COOLDOWN_SECONDS: int = int(os.getenv("OTP_RESEND_COOLDOWN_SECONDS", "60"))
+
+    # --- Operational limits -------------------------------------------------
+    # Per-user request cap on the LLM-backed chat endpoints (sliding 60s window).
+    CHAT_RATE_LIMIT_PER_MINUTE: int = int(os.getenv("CHAT_RATE_LIMIT_PER_MINUTE", "20"))
+    # Max upload size (bytes) accepted by the dataset ingestion endpoints.
+    MAX_UPLOAD_BYTES: int = int(os.getenv("MAX_UPLOAD_BYTES", str(25 * 1024 * 1024)))
+
     # CORS Configuration
     CORS_ORIGINS: List[str] = [
         origin.strip()
         for origin in os.getenv(
             "CORS_ORIGINS",
-            "http://localhost:3000,http://127.0.0.1:3000,https://sidwell.web.app,https://sidwell.firebaseapp.com",
+            "http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,"
+            "https://sidwell.web.app,https://sidwell.firebaseapp.com,"
+            "https://sidwell.ai,https://www.sidwell.ai",
         ).split(",")
         if origin.strip()
     ]

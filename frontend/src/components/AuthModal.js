@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { signInWithGoogle, signInWithEmail, signUpWithEmail } from '../firebase';
+import SidwellLogo from './SidwellLogo';
 
 export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
   const [isSignUp, setIsSignUp] = useState(false);
@@ -67,8 +68,8 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
 
         {/* Brand Icon & Heading */}
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-gradient-to-tr from-blue-700 to-indigo-600 text-white font-bold text-lg shadow-md mb-3">
-            S
+          <div className="inline-flex items-center justify-center w-12 h-12 shadow-md mb-3">
+            <SidwellLogo className="w-full h-full object-cover" />
           </div>
           <h3 className="text-2xl font-bold text-slate-900 tracking-tight">
             {isSignUp ? "Create your account" : "Welcome back to Sidwell"}

@@ -59,7 +59,7 @@ function SuggestedPrompts({ onSelectPrompt }) {
   return (
     <div className="flex flex-col items-center justify-center h-full w-full max-w-2xl mx-auto px-4 py-8">
       {/* Header */}
-      <div className="text-center mb-6 space-y-1.5">
+      <div className="text-center mb-6 space-y-2">
         <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-blue-50 border border-blue-200/80 text-blue-700 text-[11px] font-semibold">
           <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse"></span>
           Financial Decision Support

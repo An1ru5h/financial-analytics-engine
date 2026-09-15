@@ -1,6 +1,10 @@
 .vercel
 .env
 render.env
+# Firebase service-account private keys — never commit these.
+firebase-service-account*.json
+*-firebase-adminsdk-*.json
+serviceAccountKey*.json
 venv/
 __pycache__/
 *.pyc

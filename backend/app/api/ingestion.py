@@ -7,12 +7,21 @@ from app.core.auth import get_current_user
 from app.ingestion.parser import parse_csv_file
 from app.ingestion.loader import load_tabular, physical_table_name
 from app.api.datasets import _default_role
+from app.core.config import settings
 from datetime import date
 from typing import Optional
 import random
 import io
 
 router = APIRouter(prefix="/api/ingestion", tags=["ingestion"])
+
+
+def _check_upload_size(content: bytes) -> None:
+    if len(content) > settings.MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"File too large — max {settings.MAX_UPLOAD_BYTES // (1024 * 1024)}MB.",
+        )
 
 
 @router.post("/dataset")
@@ -26,6 +35,7 @@ async def upload_dataset(
     display = (name or file.filename.rsplit(".", 1)[0]).strip()
     physical = physical_table_name(user.org_id, display)
     content = await file.read()
+    _check_upload_size(content)
     try:
         columns, n_rows = load_tabular(app_engine, content, file.filename, physical)
     except ValueError as e:
@@ -73,6 +83,7 @@ async def upload_financial_data(
         raise HTTPException(status_code=400, detail="Only CSV files are supported")
     
     content = await file.read()
+    _check_upload_size(content)
     try:
         text = content.decode("utf-8")
         records_inserted = parse_csv_file(text, db)

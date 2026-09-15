@@ -1,5 +1,7 @@
 import os
-from fastapi import FastAPI, Depends
+import logging
+from fastapi import FastAPI, Depends, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from fastapi.middleware.cors import CORSMiddleware
@@ -7,9 +9,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.db.session import engine, get_db, SessionLocal
 from app.db import models
 from app.db.base import Base
-from app.api import ingestion, chat, sources, datasets
+from app.api import ingestion, chat, sources, datasets, auth as auth_api
 from app.core.config import settings
 from app.db.sample_sales import seed_sample_sales, TABLE_NAME as SAMPLE_SALES_TABLE, table_exists
+
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO"),
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+logger = logging.getLogger("sidwell.main")
 
 # Create database tables (Alembic is the source of truth in prod; this keeps
 # local SQLite dev and fresh deploys working without a migration step).
@@ -45,18 +53,31 @@ app = FastAPI(
 )
 
 # CORS — restricted to configured origins (credentials require an explicit list).
+# Outside production we also allow any localhost/127.0.0.1 port, because the two
+# frontends (app on :3000, marketing site on whatever CRA picks next) would
+# otherwise fail preflight and surface as an unhelpful "Failed to fetch".
+_is_production = settings.ENVIRONMENT.lower() in {"production", "prod"}
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
+    allow_origin_regex=None if _is_production else r"http://(localhost|127\.0\.0\.1)(:\d+)?",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+app.include_router(auth_api.router)
 app.include_router(ingestion.router)
 app.include_router(chat.router)
 app.include_router(sources.router)
 app.include_router(datasets.router)
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+    return JSONResponse(status_code=500, content={"detail": "Internal server error."})
 
 
 @app.get("/")
@@ -84,12 +105,15 @@ def health_check(db: Session = Depends(get_db)):
     except Exception:
         pass
 
+    llm_configured = bool(settings.OPENROUTER_API_KEY)
+
     return {
-        "status": "ok",
+        "status": "ok" if db_status == "healthy" and llm_configured else "degraded",
         "service": "sidwell-backend",
         "build": os.getenv("RENDER_GIT_COMMIT", "local")[:7],
         "environment": settings.ENVIRONMENT,
         "auth_optional": settings.AUTH_OPTIONAL,
         "database": {"status": db_status, "engine": engine.dialect.name},
+        "llm": {"configured": llm_configured},
         "sample_sales_rows": sample_sales_rows,
     }

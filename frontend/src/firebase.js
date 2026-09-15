@@ -5,9 +5,10 @@ import {
   signInWithPopup, 
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
-  signOut, 
+  signOut,
   onAuthStateChanged,
-  updateProfile
+  updateProfile,
+  signInWithCustomToken
 } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 
@@ -84,6 +85,34 @@ export const logOut = async () => {
   } catch (error) {
     console.error("Error signing out:", error);
     return { success: false, error: error.message };
+  }
+};
+
+/**
+ * Complete a sign-in started on the marketing site (sidwell.ai/signin).
+ *
+ * That flow ends by redirecting here with a Firebase custom token in the URL
+ * fragment (`#t=...`). Fragments are never sent to a server, so the token stays
+ * out of access logs and Referer headers — but it is still in the address bar,
+ * so we strip it from the URL and from history as soon as it is exchanged.
+ *
+ * Returns true if a token was found and consumed.
+ */
+export const completeCustomTokenSignIn = async () => {
+  const hash = window.location.hash || "";
+  const match = hash.match(/[#&]t=([^&]+)/);
+  if (!match) return false;
+
+  const token = decodeURIComponent(match[1]);
+  // Clear it immediately so a refresh or a shared URL can't replay it.
+  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+
+  try {
+    await signInWithCustomToken(auth, token);
+    return true;
+  } catch (error) {
+    console.error("Custom-token sign-in failed:", error);
+    return false;
   }
 };
 

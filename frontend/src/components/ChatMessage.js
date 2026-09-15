@@ -2,16 +2,16 @@ import React, { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
-function ChatMessage({ message }) {
+function ChatMessage({ message, isMobile = false }) {
   const isUser = message.role === 'user';
   const [showEvidence, setShowEvidence] = useState(false);
   const [viewMode, setViewMode] = useState('chart'); // 'chart' or 'table'
 
   if (isUser) {
     return (
-      <div className="w-full flex justify-end mb-6">
-        <div className="bg-blue-600 text-white rounded-2xl py-3 px-5 max-w-[80%] shadow-sm">
-          <p className="text-[15px]">{message.content}</p>
+      <div className="w-full flex justify-end mb-4 sm:mb-6">
+        <div className={`bg-blue-600 text-white rounded-2xl ${isMobile ? 'py-2.5 px-4 text-sm max-w-[92%]' : 'py-3 px-5 text-[15px] max-w-[80%]'} shadow-sm`}>
+          <p className={isMobile ? 'text-sm' : 'text-[15px]'}>{message.content}</p>
         </div>
       </div>
     );
@@ -102,13 +102,10 @@ function ChatMessage({ message }) {
   };
 
   return (
-    <div className="w-full flex justify-start mb-10">
-      <div className="w-10 h-10 rounded-full bg-gray-900 flex items-center justify-center text-white font-bold shrink-0 mr-4">
-        S
-      </div>
-      <div className="flex-1 max-w-[85%] pt-1">
+    <div className={`w-full flex justify-start ${isMobile ? 'mb-6' : 'mb-10'}`}>
+      <div className="flex-1 min-w-0 pt-0.5">
         {/* Rich Markdown Explanation */}
-        <div className="prose prose-slate max-w-none text-gray-800 mb-6 text-[15px] leading-relaxed prose-headings:font-semibold prose-headings:text-gray-900 prose-strong:text-gray-900 prose-strong:font-semibold prose-ul:my-2 prose-li:my-0.5 prose-p:my-2">
+        <div className={`prose prose-slate max-w-none text-gray-800 mb-5 ${isMobile ? 'text-sm' : 'text-[15px]'} leading-relaxed prose-headings:font-semibold prose-headings:text-gray-900 prose-strong:text-gray-900 prose-strong:font-semibold prose-ul:my-2 prose-li:my-0.5 prose-p:my-2`}>
           <ReactMarkdown remarkPlugins={[remarkGfm]}>
             {message.content}
           </ReactMarkdown>
@@ -282,7 +279,7 @@ function ChatMessage({ message }) {
 
             {/* TABLE VIEW */}
             {viewMode === 'table' && (
-              <div>
+              <div className="overflow-x-auto">
                 {/* Variance / Drivers Table */}
                 {(hasDrivers || hasWaterfall) && message.data.drivers && (
                   <table className="w-full text-left text-sm">
@@ -384,7 +381,7 @@ function ChatMessage({ message }) {
               </div>
 
               {/* Audit Trace Metadata */}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 font-sans text-[11px] bg-slate-950/60 p-3 rounded-xl border border-slate-800/80">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3 font-sans text-[11px] bg-slate-950/60 p-3 rounded-xl border border-slate-800/80">
                 <div>
                   <span className="text-slate-500 block text-[10px] uppercase">Warehouse</span>
                   <span className="text-slate-200 font-semibold">{message.audit_metadata?.target_warehouse || 'Analytics Mart'}</span>

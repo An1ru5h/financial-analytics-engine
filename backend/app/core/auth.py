@@ -1,7 +1,9 @@
 """Authentication + tenancy.
 
-Primary path (service account available via GOOGLE_APPLICATION_CREDENTIALS or
-FIREBASE_CREDENTIALS_JSON): verify Firebase ID tokens with the firebase-admin SDK.
+Primary path (service account available via FIREBASE_CREDENTIALS_FILE,
+FIREBASE_CREDENTIALS_JSON or GOOGLE_APPLICATION_CREDENTIALS): verify Firebase ID
+tokens with the firebase-admin SDK. A service account is also the *only* way to
+mint the custom tokens the email-OTP sign-in hands to the app (see api/auth.py).
 
 Default path (no service account — this deployment): verify the ID token's RS256
 signature ourselves against Google's public certs, and check aud/iss/exp/sub.
@@ -45,14 +47,41 @@ _certs_fetched_at: float = 0.0
 _CERTS_TTL_SECONDS = 3600
 
 
+def _credential_file_path() -> Optional[str]:
+    """Absolute path to the service-account JSON, if one is configured.
+
+    Relative paths are resolved against the backend root rather than the
+    process CWD, so it does not matter where uvicorn was launched from.
+    """
+    raw = os.getenv("FIREBASE_CREDENTIALS_FILE", "").strip()
+    if not raw:
+        return None
+    if os.path.isabs(raw):
+        return raw
+    backend_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    return os.path.join(backend_root, raw)
+
+
 def _try_init_firebase_admin() -> bool:
     """Only attempts firebase-admin when a real service-account credential is
     configured — without one this SDK needs ADC (unavailable here) even just
-    to verify a token, so there is no point initialising it."""
+    to verify a token, so there is no point initialising it.
+
+    Three ways to supply it, checked in this order:
+      FIREBASE_CREDENTIALS_FILE      path to the downloaded JSON (easiest locally)
+      FIREBASE_CREDENTIALS_JSON      the JSON inline (one line — for Render etc.)
+      GOOGLE_APPLICATION_CREDENTIALS standard ADC path
+    """
     global _firebase_ready
     if _firebase_ready:
         return True
-    if not (os.getenv("FIREBASE_CREDENTIALS_JSON") or os.getenv("GOOGLE_APPLICATION_CREDENTIALS")):
+
+    cred_file = _credential_file_path()
+    if not (
+        cred_file
+        or os.getenv("FIREBASE_CREDENTIALS_JSON")
+        or os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
+    ):
         return False
     try:
         import firebase_admin
@@ -62,7 +91,13 @@ def _try_init_firebase_admin() -> bool:
             _firebase_ready = True
             return True
 
-        if os.getenv("FIREBASE_CREDENTIALS_JSON"):
+        if cred_file:
+            if not os.path.isfile(cred_file):
+                # Loud, because the symptom otherwise is a generic 503 at sign-in.
+                logger.error("FIREBASE_CREDENTIALS_FILE points at a missing file: %s", cred_file)
+                return False
+            cred = credentials.Certificate(cred_file)
+        elif os.getenv("FIREBASE_CREDENTIALS_JSON"):
             cred = credentials.Certificate(json.loads(os.environ["FIREBASE_CREDENTIALS_JSON"]))
         else:
             cred = credentials.ApplicationDefault()

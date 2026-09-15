@@ -77,6 +77,25 @@ class User(Base):
     organization = relationship("Organization", back_populates="users")
 
 
+class EmailOtp(Base):
+    """A single-use, short-lived sign-in code emailed to a user.
+
+    The code itself is never stored — only a salted hash — so a database leak
+    cannot be replayed into a login. Rows are consumed on success and pruned on
+    the next request for the same address.
+    """
+
+    __tablename__ = "email_otps"
+
+    id = Column(Integer, primary_key=True, index=True)
+    email = Column(String, index=True, nullable=False)
+    code_hash = Column(String, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    attempts = Column(Integer, default=0, nullable=False)
+    consumed_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
 class DataSource(Base):
     __tablename__ = "data_sources"
 

@@ -25,6 +25,8 @@ function App() {
   const [user, setUser] = useState(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+  const [authError, setAuthError] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
 
   // Dataset selection + persisted history
   const [datasets, setDatasets] = useState([]);
@@ -68,13 +70,19 @@ function App() {
   // Finish a sign-in that started on the marketing site (sidwell.ai/signin),
   // which redirects here with a Firebase custom token in the URL fragment.
   useEffect(() => {
-    completeCustomTokenSignIn();
+    completeCustomTokenSignIn().then(({ attempted, success, error }) => {
+      if (attempted && !success) {
+        setAuthError(error || 'That sign-in link is invalid or has expired. Please sign in again.');
+        setIsAuthModalOpen(true);
+      }
+    });
   }, []);
 
   // Listen to Firebase auth changes
   useEffect(() => {
     const unsubscribe = onAuthUserChange((currentUser) => {
       setUser(currentUser);
+      setAuthReady(true);
     });
     return () => unsubscribe();
   }, []);
@@ -122,9 +130,14 @@ function App() {
       setMessages(prev => [...prev, sidwellMsg]);
       loadHistory();
     } catch (err) {
-      const content = err.status === 401
-        ? 'Please sign in first — Sidwell needs you authenticated to query your data.'
-        : `Sorry, I couldn't complete that request: ${err.message}`;
+      let content;
+      if (err.status === 401) {
+        content = 'Please sign in first — Sidwell needs you authenticated to query your data.';
+      } else if (err.isNetworkError) {
+        content = err.message;
+      } else {
+        content = `Sorry, I couldn't complete that request: ${err.message}`;
+      }
       setMessages(prev => [...prev, { role: 'assistant', content }]);
       if (err.status === 401) setIsAuthModalOpen(true);
     } finally {
@@ -195,6 +208,7 @@ function App() {
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder="Ask Sidwell..."
+            aria-label="Ask Sidwell a question"
             className={`w-full bg-white border border-gray-300 rounded-2xl ${isMobileLayout ? 'pl-3.5 pr-11 py-3 text-sm' : 'pl-4 pr-12 py-4 text-[15px]'} shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none overflow-hidden`}
             rows={1}
             style={{ minHeight: isMobileLayout ? '46px' : '56px' }}
@@ -202,6 +216,8 @@ function App() {
           <button
             onClick={() => handleSendMessage(inputValue)}
             disabled={!inputValue.trim() || isLoading}
+            aria-label="Send message"
+            title="Send message"
             className={`absolute ${isMobileLayout ? 'right-2.5 top-2.5 p-1.5' : 'right-3 top-3 p-2'} bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:opacity-50 disabled:hover:bg-blue-600 transition-colors`}
           >
             <svg xmlns="http://www.w3.org/2000/svg" width={isMobileLayout ? "16" : "18"} height={isMobileLayout ? "16" : "18"} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m22 2-7 20-4-9-9-4Z" /><path d="M22 2 11 13" /></svg>
@@ -369,10 +385,18 @@ function App() {
 
           {/* User Account / Profile Footer */}
           <div className="p-3 border-t border-slate-200/60">
-            {user ? (
+            {!authReady ? (
+              <div className={`w-full flex items-center rounded-xl p-2 ${isExpanded ? 'space-x-2.5' : 'justify-center'}`}>
+                <div className="w-7 h-7 rounded-full bg-slate-200 animate-pulse shrink-0" />
+                {isExpanded && <div className="h-3 w-20 rounded bg-slate-200 animate-pulse" />}
+              </div>
+            ) : user ? (
               <div className="relative">
                 <button
                   onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
+                  aria-label="Account menu"
+                  aria-haspopup="menu"
+                  aria-expanded={isUserMenuOpen}
                   className={`w-full flex items-center rounded-xl hover:bg-slate-200/60 transition-all duration-300 ${isExpanded ? 'p-2 space-x-2.5 justify-start' : 'p-2 justify-center'
                     }`}
                 >
@@ -439,6 +463,7 @@ function App() {
             <DatabaseInterface
               isMobile={isSmallScreen}
               user={user}
+              authReady={authReady}
               onRequestSignIn={() => setIsAuthModalOpen(true)}
               onDataChanged={loadDatasets}
               onNavigateToChat={(prompt, datasetId) => {
@@ -564,7 +589,12 @@ function App() {
 
             {/* Footer User Auth */}
             <div className="p-3 border-t border-slate-100">
-              {user ? (
+              {!authReady ? (
+                <div className="flex items-center gap-2 p-2 rounded-xl bg-slate-50">
+                  <div className="w-8 h-8 rounded-full bg-slate-200 animate-pulse" />
+                  <div className="h-3 w-24 rounded bg-slate-200 animate-pulse" />
+                </div>
+              ) : user ? (
                 <div className="flex items-center justify-between p-2 rounded-xl bg-slate-50">
                   <div className="flex items-center space-x-2 min-w-0">
                     {user.photoURL ? (
@@ -605,9 +635,11 @@ function App() {
       {/* Firebase Authentication Modal */}
       <AuthModal
         isOpen={isAuthModalOpen}
-        onClose={() => setIsAuthModalOpen(false)}
+        onClose={() => { setIsAuthModalOpen(false); setAuthError(null); }}
+        initialError={authError}
         onAuthSuccess={(loggedInUser) => {
           setUser(loggedInUser);
+          setAuthError(null);
         }}
       />
     </div>

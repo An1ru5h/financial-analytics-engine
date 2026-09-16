@@ -42,7 +42,7 @@ const Toast = ({ toast }) =>
     </div>
   ) : null;
 
-const DatabaseInterface = ({ isMobile = false, user = null, onRequestSignIn, onNavigateToChat, onDataChanged }) => {
+const DatabaseInterface = ({ isMobile = false, user = null, authReady = true, onRequestSignIn, onNavigateToChat, onDataChanged }) => {
   const [activeTab, setActiveTab] = useState('sources');
   const [sources, setSources] = useState([]);
   const [datasets, setDatasets] = useState([]);
@@ -64,7 +64,7 @@ const DatabaseInterface = ({ isMobile = false, user = null, onRequestSignIn, onN
       setSources(s || []);
       setDatasets(d || []);
     } catch (e) {
-      if (e.status !== 401) notify(`Could not reach backend: ${e.message}`, 'error');
+      if (e.status !== 401) notify(e.isNetworkError ? e.message : `Could not load data: ${e.message}`, 'error');
     } finally {
       setLoading(false);
     }
@@ -85,6 +85,15 @@ const DatabaseInterface = ({ isMobile = false, user = null, onRequestSignIn, onN
   const [testResult, setTestResult] = useState(null);
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!showAdd) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setShowAdd(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showAdd]);
 
   const setField = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const configPayload = () => ({
@@ -215,11 +224,22 @@ const DatabaseInterface = ({ isMobile = false, user = null, onRequestSignIn, onN
     }
   };
 
+  const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // matches backend MAX_UPLOAD_BYTES default
   const [uploadBusy, setUploadBusy] = useState(false);
   const handleUpload = async (e) => {
     const file = e.target.files && e.target.files[0];
     e.target.value = '';
     if (!file) return;
+
+    if (!/\.(csv|xlsx|xls)$/i.test(file.name)) {
+      notify('Unsupported file type — please upload a .csv, .xlsx or .xls file.', 'error');
+      return;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      notify(`File too large — max ${MAX_UPLOAD_BYTES / (1024 * 1024)}MB.`, 'error');
+      return;
+    }
+
     setUploadBusy(true);
     try {
       const res = await apiUpload(API_ENDPOINTS.uploadDataset, (() => {
@@ -296,6 +316,15 @@ const DatabaseInterface = ({ isMobile = false, user = null, onRequestSignIn, onN
   const realSources = sources.filter((s) => s.kind !== 'sample');
 
   // ===================================================================
+  if (!authReady) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center h-full bg-slate-50 p-8">
+        <div className="w-14 h-14 rounded-2xl bg-slate-200 animate-pulse mb-4" />
+        <div className="h-4 w-48 rounded bg-slate-200 animate-pulse mb-2" />
+        <div className="h-3 w-64 rounded bg-slate-200 animate-pulse" />
+      </div>
+    );
+  }
   if (!user) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center h-full bg-slate-50 p-8 text-center">
@@ -373,6 +402,21 @@ const DatabaseInterface = ({ isMobile = false, user = null, onRequestSignIn, onN
                 </button>
               </div>
 
+              {loading && sources.length === 0 && (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {[0, 1, 2].map((i) => (
+                    <div key={i} className="bg-white border border-slate-200 rounded-2xl p-5 h-32 animate-pulse" />
+                  ))}
+                </div>
+              )}
+
+              {!loading && sources.length === 0 && (
+                <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-10 text-center">
+                  <p className="text-sm font-semibold text-slate-700">No data sources yet</p>
+                  <p className="text-xs text-slate-500 mt-1">Add a PostgreSQL or MySQL connection to get started.</p>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {sources.map((s) => (
                   <div key={s.id} className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-3">
@@ -414,9 +458,10 @@ const DatabaseInterface = ({ isMobile = false, user = null, onRequestSignIn, onN
                   <h3 className="font-bold text-slate-900 text-sm">Upload a spreadsheet</h3>
                   <p className="text-xs text-slate-500">CSV or XLSX &mdash; loaded into Sidwell as a queryable dataset.</p>
                 </div>
-                <label className={`px-3 py-2 text-xs font-semibold rounded-lg cursor-pointer ${uploadBusy ? 'bg-slate-200 text-slate-500' : 'bg-slate-800 hover:bg-slate-900 text-white'}`}>
+                <label className={`px-3 py-2 text-xs font-semibold rounded-lg cursor-pointer focus-within:ring-2 focus-within:ring-blue-500 focus-within:ring-offset-1 ${uploadBusy ? 'bg-slate-200 text-slate-500' : 'bg-slate-800 hover:bg-slate-900 text-white'}`}>
                   {uploadBusy ? 'Loading…' : 'Choose file'}
-                  <input type="file" accept=".csv,.xlsx,.xls" className="hidden" onChange={handleUpload} disabled={uploadBusy} />
+                  {/* sr-only (not `hidden`) so the control stays keyboard-focusable */}
+                  <input type="file" accept=".csv,.xlsx,.xls" className="sr-only" onChange={handleUpload} disabled={uploadBusy} aria-label="Upload CSV or XLSX file" />
                 </label>
               </div>
 
@@ -454,6 +499,10 @@ const DatabaseInterface = ({ isMobile = false, user = null, onRequestSignIn, onN
                   </div>
                 )}
               </div>
+
+              {!loading && datasets.length === 0 && (
+                <p className="text-xs text-slate-400 italic">No datasets registered yet — upload a spreadsheet or register a table above.</p>
+              )}
 
               <div className="flex flex-wrap gap-2">
                 {datasets.map((d) => (
@@ -525,42 +574,53 @@ const DatabaseInterface = ({ isMobile = false, user = null, onRequestSignIn, onN
           {/* ---------------- PREVIEW ---------------- */}
           {activeTab === 'preview' && (
             <div className="space-y-4">
-              <div className="flex flex-wrap gap-2">
-                {datasets.map((d) => (
-                  <button
-                    key={d.id}
-                    onClick={() => setPreviewId(d.id)}
-                    className={`px-3 py-2 rounded-xl border text-xs font-medium ${previewId === d.id ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'}`}
-                  >
-                    {d.display_name}
-                  </button>
-                ))}
-              </div>
+              {datasets.length === 0 ? (
+                <p className="text-xs text-slate-400 italic">No datasets registered yet — add one from the Datasets tab first.</p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {datasets.map((d) => (
+                    <button
+                      key={d.id}
+                      onClick={() => setPreviewId(d.id)}
+                      className={`px-3 py-2 rounded-xl border text-xs font-medium ${previewId === d.id ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'}`}
+                    >
+                      {d.display_name}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {!previewId && datasets.length > 0 && (
+                <p className="text-xs text-slate-400 italic">Pick a dataset above to preview its rows.</p>
+              )}
 
               {previewBusy && <p className="text-xs text-slate-500">Running SELECT &hellip; LIMIT 50 against the source&hellip;</p>}
 
-              {!previewBusy && previewId && previewRows.length > 0 && (
-                <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-x-auto">
-                  <table className="w-full text-xs">
-                    <thead className="bg-slate-50 text-slate-500">
-                      <tr>
-                        {Object.keys(previewRows[0]).map((k) => (
-                          <th key={k} className="text-left px-4 py-2 font-semibold whitespace-nowrap">{k}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {previewRows.map((row, i) => (
-                        <tr key={i} className="border-t border-slate-100">
-                          {Object.keys(previewRows[0]).map((k) => (
-                            <td key={k} className="px-4 py-2 whitespace-nowrap text-slate-700">{String(row[k])}</td>
+              {!previewBusy && previewId && previewRows.length > 0 && (() => {
+                const columns = Object.keys(previewRows[0]);
+                return (
+                  <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead className="bg-slate-50 text-slate-500">
+                        <tr>
+                          {columns.map((k) => (
+                            <th key={k} className="text-left px-4 py-2 font-semibold whitespace-nowrap">{k}</th>
                           ))}
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+                      </thead>
+                      <tbody>
+                        {previewRows.map((row, i) => (
+                          <tr key={i} className="border-t border-slate-100">
+                            {columns.map((k) => (
+                              <td key={k} className="px-4 py-2 whitespace-nowrap text-slate-700">{String(row[k])}</td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              })()}
 
               {!previewBusy && previewId && previewRows.length === 0 && (
                 <p className="text-xs text-slate-500">No rows returned.</p>
@@ -572,11 +632,20 @@ const DatabaseInterface = ({ isMobile = false, user = null, onRequestSignIn, onN
 
       {/* Add source modal */}
       {showAdd && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6 space-y-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+          onClick={() => setShowAdd(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="add-source-title"
+            className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between">
-              <h3 className="font-bold text-slate-900">Connect a database</h3>
-              <button onClick={() => setShowAdd(false)} className="text-slate-400 hover:text-slate-700">✕</button>
+              <h3 id="add-source-title" className="font-bold text-slate-900">Connect a database</h3>
+              <button onClick={() => setShowAdd(false)} aria-label="Close" className="text-slate-400 hover:text-slate-700">✕</button>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -600,7 +669,7 @@ const DatabaseInterface = ({ isMobile = false, user = null, onRequestSignIn, onN
               </label>
               <label className="text-xs font-semibold text-slate-600 space-y-1">
                 <span>Port</span>
-                <input value={form.port} onChange={(e) => setField('port', e.target.value)} className="w-full border border-slate-200 rounded-lg px-2 py-1.5 text-sm" />
+                <input type="number" min="1" max="65535" value={form.port} onChange={(e) => setField('port', e.target.value)} className="w-full border border-slate-200 rounded-lg px-2 py-1.5 text-sm" />
               </label>
               <label className="text-xs font-semibold text-slate-600 space-y-1 col-span-2">
                 <span>Host</span>

@@ -33,6 +33,33 @@ export const googleProvider = new GoogleAuthProvider();
 // Using the project's native Firestore instance
 export const db = getFirestore(app, "ai-studio-09b0fb7d-a078-42d1-848b-cf2c0872a816");
 
+// Friendly copy for the Firebase Auth error codes users are most likely to hit,
+// so the UI never has to show a raw "Firebase: Error (auth/xxx)." string.
+const AUTH_ERROR_MESSAGES = {
+  'auth/invalid-credential': 'Incorrect email or password.',
+  'auth/wrong-password': 'Incorrect email or password.',
+  'auth/user-not-found': 'No account found with that email.',
+  'auth/email-already-in-use': 'An account with that email already exists — try signing in instead.',
+  'auth/weak-password': 'Please choose a password with at least 6 characters.',
+  'auth/invalid-email': "That doesn't look like a valid email address.",
+  'auth/too-many-requests': 'Too many attempts. Please wait a moment and try again.',
+  'auth/popup-blocked': 'Your browser blocked the sign-in popup. Please allow popups for this site and try again.',
+  'auth/popup-closed-by-user': 'Sign-in was cancelled.',
+  'auth/cancelled-popup-request': 'Sign-in was cancelled.',
+  'auth/network-request-failed': 'Network error — check your connection and try again.',
+  'auth/user-disabled': 'This account has been disabled. Contact support for help.',
+  'auth/invalid-custom-token': 'Your sign-in link is invalid or has expired. Please request a new one.',
+  'auth/custom-token-mismatch': 'Your sign-in link is invalid or has expired. Please request a new one.',
+};
+
+function friendlyAuthError(error) {
+  const code = error && error.code;
+  if (code && AUTH_ERROR_MESSAGES[code]) return AUTH_ERROR_MESSAGES[code];
+  const raw = (error && error.message) || '';
+  const cleaned = raw.replace(/^Firebase:\s*/, '').replace(/\s*\(auth\/[^)]+\)\.?$/, '').trim();
+  return cleaned || 'Something went wrong. Please try again.';
+}
+
 /**
  * Sign in with Google Popup
  */
@@ -42,7 +69,7 @@ export const signInWithGoogle = async () => {
     return { user: result.user, error: null };
   } catch (error) {
     console.error("Error signing in with Google:", error);
-    return { user: null, error: error.message };
+    return { user: null, error: friendlyAuthError(error) };
   }
 };
 
@@ -55,7 +82,7 @@ export const signInWithEmail = async (email, password) => {
     return { user: userCredential.user, error: null };
   } catch (error) {
     console.error("Error signing in with email/password:", error);
-    return { user: null, error: error.message };
+    return { user: null, error: friendlyAuthError(error) };
   }
 };
 
@@ -71,7 +98,7 @@ export const signUpWithEmail = async (email, password, displayName = "") => {
     return { user: userCredential.user, error: null };
   } catch (error) {
     console.error("Error creating user with email/password:", error);
-    return { user: null, error: error.message };
+    return { user: null, error: friendlyAuthError(error) };
   }
 };
 
@@ -96,12 +123,13 @@ export const logOut = async () => {
  * out of access logs and Referer headers — but it is still in the address bar,
  * so we strip it from the URL and from history as soon as it is exchanged.
  *
- * Returns true if a token was found and consumed.
+ * Returns { attempted, success, error }: `attempted` is false when there was no
+ * token in the URL at all (the common case — most visits aren't via this flow).
  */
 export const completeCustomTokenSignIn = async () => {
   const hash = window.location.hash || "";
   const match = hash.match(/[#&]t=([^&]+)/);
-  if (!match) return false;
+  if (!match) return { attempted: false, success: false, error: null };
 
   const token = decodeURIComponent(match[1]);
   // Clear it immediately so a refresh or a shared URL can't replay it.
@@ -109,10 +137,10 @@ export const completeCustomTokenSignIn = async () => {
 
   try {
     await signInWithCustomToken(auth, token);
-    return true;
+    return { attempted: true, success: true, error: null };
   } catch (error) {
     console.error("Custom-token sign-in failed:", error);
-    return false;
+    return { attempted: true, success: false, error: friendlyAuthError(error) };
   }
 };
 

@@ -26,21 +26,35 @@ export const API_ENDPOINTS = {
   health: `${API_BASE_URL}/api/health`,
 };
 
+/** Raised when the request never reached the server (offline, DNS, CORS, backend down). */
+function networkError() {
+  const err = new Error('Cannot reach the Sidwell server. Check your connection and try again.');
+  err.status = 0;
+  err.isNetworkError = true;
+  return err;
+}
+
 /**
  * fetch wrapper that attaches the Firebase ID token and JSON headers.
- * Throws an Error with the backend `detail` message on non-2xx.
+ * Throws an Error with the backend `detail` message on non-2xx, or a friendly
+ * network-error message when the request never reached the server.
  */
 export async function apiFetch(url, { method = 'GET', body, headers = {} } = {}) {
   const token = await getIdToken();
-  const res = await fetch(url, {
-    method,
-    headers: {
-      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...headers,
-    },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  let res;
+  try {
+    res = await fetch(url, {
+      method,
+      headers: {
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...headers,
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw networkError();
+  }
   const text = await res.text();
   let data = null;
   try {
@@ -60,11 +74,16 @@ export async function apiFetch(url, { method = 'GET', body, headers = {} } = {})
 /** multipart/form-data upload with the Firebase token attached. */
 export async function apiUpload(url, formData) {
   const token = await getIdToken();
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-    body: formData,
-  });
+  let res;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: formData,
+    });
+  } catch {
+    throw networkError();
+  }
   const text = await res.text();
   let data = null;
   try {

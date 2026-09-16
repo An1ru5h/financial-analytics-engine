@@ -1,14 +1,35 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { signInWithGoogle, signInWithEmail, signUpWithEmail } from '../firebase';
 import SidwellLogo from './SidwellLogo';
 
-export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
+export default function AuthModal({ isOpen, onClose, onAuthSuccess, initialError = null }) {
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const emailInputRef = useRef(null);
+
+  // Surface an error handed to us from outside (e.g. an expired sign-in link)
+  // as soon as it arrives, even if the modal is already open.
+  useEffect(() => {
+    if (initialError) setError(initialError);
+  }, [initialError]);
+
+  // Close on Escape, and move focus into the form for keyboard users.
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    const focusTimer = setTimeout(() => emailInputRef.current?.focus(), 50);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      clearTimeout(focusTimer);
+    };
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -51,14 +72,21 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs transition-opacity duration-200">
-      <div 
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs transition-opacity duration-200"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="auth-modal-title"
         className="relative w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-100 p-8 overflow-hidden transform transition-all duration-300 scale-100"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Close Button */}
-        <button 
+        <button
           onClick={onClose}
+          aria-label="Close"
           className="absolute top-5 right-5 text-slate-400 hover:text-slate-600 p-1.5 rounded-full hover:bg-slate-100 transition-colors"
         >
           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -71,7 +99,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
           <div className="inline-flex items-center justify-center w-12 h-12 shadow-md mb-3">
             <SidwellLogo className="w-full h-full object-cover" />
           </div>
-          <h3 className="text-2xl font-bold text-slate-900 tracking-tight">
+          <h3 id="auth-modal-title" className="text-2xl font-bold text-slate-900 tracking-tight">
             {isSignUp ? "Create your account" : "Welcome back to Sidwell"}
           </h3>
           <p className="text-sm text-slate-500 mt-1">
@@ -144,6 +172,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">Email Address</label>
             <input
+              ref={emailInputRef}
               type="email"
               required
               value={email}

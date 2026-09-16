@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, memo } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -177,7 +177,7 @@ function ChatMessage({ message, isMobile = false }) {
                     </div>
                     <div className="flex justify-between text-xs text-gray-400">
                       <span>Historical Monthly Trajectory</span>
-                      <span>Total: ${Math.round(message.data.total).toLocaleString()}</span>
+                      <span>Total: ${Math.round(message.data.total ?? 0).toLocaleString()}</span>
                     </div>
                   </div>
                 )}
@@ -327,7 +327,7 @@ function ChatMessage({ message, isMobile = false }) {
                         return (
                           <tr key={idx} className="border-b border-gray-50 last:border-0 hover:bg-gray-50">
                             <td className="px-4 py-3 font-medium text-gray-900">{row[keyName] || '—'}</td>
-                            <td className="px-4 py-3 text-right text-gray-600">${Math.round(row.amount).toLocaleString()}</td>
+                            <td className="px-4 py-3 text-right text-gray-600">${Math.round(row.amount ?? 0).toLocaleString()}</td>
                           </tr>
                         );
                       })}
@@ -339,11 +339,12 @@ function ChatMessage({ message, isMobile = false }) {
           </div>
         )}
 
-        {/* Calculation / Evidence Actions & Brief Export */}
+        {/* Calculation / Evidence Actions & Brief Export — only for real analysis results, not plain text/error replies */}
+        {(message.plan || hasData) && (
         <div className="pt-2 space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             {message.evidence && (
-              <button 
+              <button
                 onClick={() => setShowEvidence(!showEvidence)}
                 className="text-xs font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg transition-colors border border-slate-200/80 shadow-2xs"
               >
@@ -361,7 +362,7 @@ function ChatMessage({ message, isMobile = false }) {
               Export Executive Brief (.md)
             </button>
           </div>
-              
+
           {showEvidence && (
             <div className="mt-3 p-5 bg-slate-900 text-slate-200 border border-slate-800 rounded-2xl text-xs font-mono overflow-x-auto space-y-4 shadow-lg animate-in fade-in zoom-in-95">
               {/* Audit Lineage Header */}
@@ -372,7 +373,7 @@ function ChatMessage({ message, isMobile = false }) {
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-950 text-emerald-400 border border-emerald-800 font-sans font-semibold">
-                    0 Raw Rows Egressed
+                    {message.audit_metadata?.raw_rows_egressed ?? 0} Raw Rows Egressed
                   </span>
                   <span className="px-2 py-0.5 rounded text-[10px] bg-slate-800 text-slate-300 font-sans">
                     Audit Lineage Verified
@@ -384,15 +385,19 @@ function ChatMessage({ message, isMobile = false }) {
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3 font-sans text-[11px] bg-slate-950/60 p-3 rounded-xl border border-slate-800/80">
                 <div>
                   <span className="text-slate-500 block text-[10px] uppercase">Warehouse</span>
-                  <span className="text-slate-200 font-semibold">{message.audit_metadata?.target_warehouse || 'Analytics Mart'}</span>
+                  <span className="text-slate-200 font-semibold">{message.audit_metadata?.target_warehouse || 'Not reported'}</span>
                 </div>
                 <div>
                   <span className="text-slate-500 block text-[10px] uppercase">Trace ID</span>
-                  <span className="text-blue-400 font-mono">{message.audit_metadata?.trace_id || 'SF-VPC-9481A'}</span>
+                  <span className="text-blue-400 font-mono">{message.audit_metadata?.trace_id || 'Not reported'}</span>
                 </div>
                 <div>
                   <span className="text-slate-500 block text-[10px] uppercase">Rows Transferred</span>
-                  <span className="text-emerald-400 font-semibold">{message.audit_metadata?.summary_rows_returned || 5} aggregated sums</span>
+                  <span className="text-emerald-400 font-semibold">
+                    {message.audit_metadata?.summary_rows_returned != null
+                      ? `${message.audit_metadata.summary_rows_returned} aggregated sums`
+                      : 'Not reported'}
+                  </span>
                 </div>
                 <div>
                   <span className="text-slate-500 block text-[10px] uppercase">Execution Mode</span>
@@ -423,9 +428,10 @@ function ChatMessage({ message, isMobile = false }) {
             </div>
           )}
         </div>
+        )}
       </div>
     </div>
   );
 }
 
-export default ChatMessage;
+export default memo(ChatMessage);

@@ -7,6 +7,7 @@ import random
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from app.db.session import SessionLocal, engine, Base
+from app.db.models import Transaction, Budget
 def seed_data(db_session=None, force_recreate=False):
     if force_recreate:
         Base.metadata.drop_all(bind=engine)

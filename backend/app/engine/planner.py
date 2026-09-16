@@ -4,10 +4,8 @@ Turns a natural-language question into an AnalysisPlan, constrained by the
 selected dataset's real, registered schema (field names + semantic roles +
 sampled dimension values + date range). No hard-coded business vocabulary.
 """
-import json
 import logging
 import os
-from typing import Optional
 
 import polars as pl
 from openai import OpenAI
@@ -19,6 +17,8 @@ logger = logging.getLogger(__name__)
 client = OpenAI(
     api_key=os.getenv("OPENROUTER_API_KEY", "mock-key-for-now"),
     base_url="https://openrouter.ai/api/v1",
+    timeout=30.0,
+    max_retries=1,
 )
 
 PLANNER_MODEL = os.getenv("SIDWELL_PLANNER_MODEL", "meta-llama/llama-3.1-8b-instruct")
@@ -128,7 +128,11 @@ def _heuristic_plan(executor, question: str) -> AnalysisPlan:
     return AnalysisPlan(analysis="total", measure=measure, aggregation=aggregation)
 
 
-def generate_plan(executor, question: str) -> AnalysisPlan:
+def generate_plan(executor, question: str) -> tuple[AnalysisPlan, bool]:
+    """Returns (plan, used_fallback). `used_fallback` is True when the LLM
+    planner failed and a keyword heuristic was used instead — callers should
+    surface this to the user rather than presenting the result as if the
+    model understood the specific question asked."""
     profile = _profile_dataset(executor)
     try:
         completion = client.beta.chat.completions.parse(
@@ -142,7 +146,7 @@ def generate_plan(executor, question: str) -> AnalysisPlan:
         plan = completion.choices[0].message.parsed
         if plan is None:
             raise ValueError("planner returned no parsed plan")
-        return plan
+        return plan, False
     except Exception as e:
         logger.warning("planner LLM failed (%s); using heuristic plan", e)
-        return _heuristic_plan(executor, question)
+        return _heuristic_plan(executor, question), True

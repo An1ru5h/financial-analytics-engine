@@ -2,16 +2,11 @@ from fastapi import APIRouter, UploadFile, File, Depends, Form, HTTPException
 from sqlalchemy.orm import Session
 from app.db.session import get_db, engine as app_engine
 from app.db import models
-from app.db.models import Transaction, Budget
 from app.core.auth import get_current_user
-from app.ingestion.parser import parse_csv_file
 from app.ingestion.loader import load_tabular, physical_table_name
 from app.api.datasets import _default_role
 from app.core.config import settings
-from datetime import date
 from typing import Optional
-import random
-import io
 
 router = APIRouter(prefix="/api/ingestion", tags=["ingestion"])
 
@@ -73,106 +68,14 @@ async def upload_dataset(
     db.commit()
     return {"dataset_id": ds.id, "rows_loaded": n_rows, "columns": columns}
 
-@router.post("/upload")
-async def upload_financial_data(
-    file: UploadFile = File(...),
-    db: Session = Depends(get_db),
-    user: models.User = Depends(get_current_user),
-):
-    if not file.filename.endswith(".csv"):
-        raise HTTPException(status_code=400, detail="Only CSV files are supported")
-    
-    content = await file.read()
-    _check_upload_size(content)
-    try:
-        text = content.decode("utf-8")
-        records_inserted = parse_csv_file(text, db)
-        return {"message": "Data ingested successfully", "records_inserted": records_inserted}
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-@router.post("/seed")
-def trigger_seed(
-    db: Session = Depends(get_db),
-    user: models.User = Depends(get_current_user),
-):
-    try:
-        # Clear existing data
-        db.query(Transaction).delete()
-        db.query(Budget).delete()
-
-        departments = ["Sales", "Engineering", "Marketing", "HR", "Finance"]
-        categories_exp = ["Software", "Hardware", "Travel", "Consulting", "Payroll", "Cloud"]
-        categories_rev = ["Subscriptions", "Services", "Licenses"]
-        regions = ["US", "EMEA", "APAC"]
-        vendors = ["AWS", "Salesforce", "Google", "Microsoft", "WeWork", "Delta Airlines", "Internal"]
-        
-        months = [
-            (2026, 1, 31), (2026, 2, 28), (2026, 3, 31),
-            (2026, 4, 30), (2026, 5, 31), (2026, 6, 30)
-        ]
-        
-        # Add Expenses
-        for year, month, days in months:
-            for dept in departments:
-                for cat in categories_exp:
-                    for region in regions:
-                        amt = round(random.uniform(5000, 50000), 2)
-                        t = Transaction(
-                            date=date(year, month, random.randint(1, days)),
-                            account="Expenses",
-                            department=dept,
-                            category=cat,
-                            region=region,
-                            vendor=random.choice(vendors),
-                            amount=amt,
-                            currency="USD"
-                        )
-                        db.add(t)
-                        
-                        b = Budget(
-                            period_start=date(year, month, 1),
-                            period_end=date(year, month, days),
-                            account="Expenses",
-                            department=dept,
-                            category=cat,
-                            region=region,
-                            budget_amount=round(amt * random.uniform(0.8, 1.2), 2),
-                            currency="USD"
-                        )
-                        db.add(b)
-                        
-        # Add Revenue
-        for year, month, days in months:
-            for cat in categories_rev:
-                for region in regions:
-                    amt = round(random.uniform(50000, 200000), 2)
-                    t = Transaction(
-                        date=date(year, month, random.randint(1, days)),
-                        account="Revenue",
-                        department="Sales",
-                        category=cat,
-                        region=region,
-                        vendor="Customer",
-                        amount=amt,
-                        currency="USD"
-                    )
-                    db.add(t)
-                    
-                    b = Budget(
-                        period_start=date(year, month, 1),
-                        period_end=date(year, month, days),
-                        account="Revenue",
-                        department="Sales",
-                        category=cat,
-                        region=region,
-                        budget_amount=round(amt * random.uniform(0.9, 1.1), 2),
-                        currency="USD"
-                    )
-                    db.add(b)
-                    
-        db.commit()
-        return {"status": "success", "message": "Database seeded with synthetic Q1/Q2 2026 financial records"}
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to seed: {str(e)}")
+# NOTE: this router used to also expose POST /upload (raw CSV -> the global,
+# org-unscoped `transactions`/`budgets` tables) and POST /seed (wipe + reseed
+# those same tables with synthetic data). Both predate multi-tenancy: the
+# sample `transactions`/`budgets` tables have no org_id and are shared by
+# every organisation's built-in "Sample Data" source (see app/engine/resolver.py).
+# That made both endpoints a cross-tenant hazard — any authenticated user
+# (including the AUTH_OPTIONAL local-dev fallback) could wipe or pollute the
+# demo dataset every other org sees, with no ownership check at all. Neither
+# endpoint is called by the frontend (uploads go through POST /dataset above,
+# which is properly org-scoped via physical_table_name(org_id, ...)), so they
+# were removed rather than patched. Use `python seed.py` for local reseeding.

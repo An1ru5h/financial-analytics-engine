@@ -5,7 +5,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.db import models
@@ -21,10 +21,21 @@ logger = logging.getLogger("sidwell.chat")
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
 
+MAX_MESSAGE_LENGTH = 4000
+
+
 class ChatRequest(BaseModel):
-    message: str
-    session_id: str = "default"
+    message: str = Field(..., min_length=1, max_length=MAX_MESSAGE_LENGTH)
+    session_id: str = Field(default="default", max_length=128)
     dataset_id: Optional[int] = None
+
+    @field_validator("message")
+    @classmethod
+    def _non_blank(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("message cannot be blank")
+        return v
 
 
 def _persist(db: Session, user: models.User, req: ChatRequest, result: dict):

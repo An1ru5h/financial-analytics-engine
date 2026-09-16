@@ -4,7 +4,7 @@ import datetime
 import uuid
 from dotenv import load_dotenv
 from openai import OpenAI
-from typing import List, Optional
+from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.engine.calculations import FinanceEngine, FinancialAnalysisPlan
@@ -15,10 +15,13 @@ from app.engine.resolver import DatasetContext
 # Load environment variables from .env
 load_dotenv()
 
-# OpenRouter Setup via OpenAI SDK
+# OpenRouter Setup via OpenAI SDK. An explicit timeout keeps a hung upstream
+# from tying up a request/worker thread indefinitely (SDK default is 10 min).
 client = OpenAI(
     api_key=os.getenv("OPENROUTER_API_KEY", "mock-key-for-now"),
     base_url="https://openrouter.ai/api/v1",
+    timeout=30.0,
+    max_retries=1,
 )
 
 EXPLAINER_MODEL = os.getenv("SIDWELL_EXPLAINER_MODEL", "openai/gpt-4o-mini")
@@ -62,21 +65,29 @@ class Orchestrator:
             connector=ctx.connector,
             data_source_name=ctx.data_source.name,
         )
-        plan = generate_plan(executor, question)
+        plan, used_fallback = generate_plan(executor, question)
+        fallback_note = (
+            " (Note: the AI planner was unavailable, so this used a simpler "
+            "keyword-based interpretation of your question — it may not fully "
+            "reflect what you asked. Please verify against the data below.)"
+            if used_fallback
+            else ""
+        )
         try:
             result = executor.execute(plan)
         except PlanValidationError as e:
             return {
-                "text": f"I couldn't run that against **{ctx.dataset.display_name}**: {e}",
+                "text": f"I couldn't run that against **{ctx.dataset.display_name}**: {e}{fallback_note}",
                 "data": {},
                 "plan": plan.model_dump(),
                 "evidence": "Plan rejected before execution (schema validation).",
+                "used_fallback_plan": used_fallback,
             }
 
         data = result["data"]
         explanation = self._explain(question, plan.model_dump(), data, ctx.dataset.display_name)
         return {
-            "text": explanation,
+            "text": explanation + fallback_note,
             "data": data,
             "plan": plan.model_dump(),
             "pushdown_sql": result.get("pushdown_sql"),
@@ -84,7 +95,9 @@ class Orchestrator:
             "evidence": (
                 f"Ran a {plan.analysis} analysis on '{ctx.dataset.display_name}' "
                 f"via {result['audit_metadata']['execution_mode']}."
+                + (" Plan was heuristic (LLM planner unavailable)." if used_fallback else "")
             ),
+            "used_fallback_plan": used_fallback,
         }
 
     # ------------------------------------------------------------------

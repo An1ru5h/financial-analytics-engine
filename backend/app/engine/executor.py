@@ -17,7 +17,7 @@ from typing import Any, List, Optional
 import polars as pl
 from sqlalchemy import Column, MetaData, Table, and_, func, select
 
-from app.engine.plan import AnalysisPlan, Filter
+from app.engine.plan import AnalysisPlan
 
 
 class PlanValidationError(ValueError):

@@ -99,6 +99,55 @@ class QueryExecutor:
                 )
             self._require_field(tgt, "target_measure")
 
+    # -- categorical filter value checks ---------------------------------
+    # Field-name validation above only confirms the *column* is real. A
+    # filter like department='Legal' on a real column still silently
+    # returns zero rows when "Legal" isn't an actual value — and nothing
+    # downstream can tell that apart from a genuine zero, so the narrative
+    # step ends up writing a confident explanation for a typo'd or
+    # made-up entity. This checks equals/not_equals filters on string
+    # (categorical) fields against the dataset's real values before running
+    # the query, the same guardrail applied to the sample-data engine.
+    def _categorical_equals_filters(self, plan: AnalysisPlan):
+        for flt in plan.filters or []:
+            if flt.operator not in ("equals", "not_equals") or flt.value in (None, ""):
+                continue
+            field = self._by_name.get(flt.field)
+            if field and field.data_type == "string":
+                yield flt
+
+    def _check_filters_pushdown(self, plan: AnalysisPlan):
+        tbl = self._table()
+        eng = self.connector.sa_engine()
+        with eng.connect() as conn:
+            for flt in self._categorical_equals_filters(plan):
+                col = tbl.c[flt.field]
+                exists = conn.execute(select(col).where(col == flt.value).limit(1)).first()
+                if exists:
+                    continue
+                sample = [r[0] for r in conn.execute(select(col).distinct().limit(8))]
+                raise PlanValidationError(
+                    f"'{flt.value}' doesn't appear as a value in '{flt.field}' for "
+                    f"{self.dataset.display_name}. " + (
+                        f"Some real values: {', '.join(str(s) for s in sample)}."
+                        if sample else "That field has no data yet."
+                    )
+                )
+
+    def _check_filters_df(self, df: pl.DataFrame, plan: AnalysisPlan):
+        for flt in self._categorical_equals_filters(plan):
+            if flt.field not in df.columns:
+                continue
+            known = set(df[flt.field].drop_nulls().to_list())
+            if str(flt.value) not in {str(v) for v in known}:
+                sample = sorted(str(v) for v in known)[:8]
+                raise PlanValidationError(
+                    f"'{flt.value}' doesn't appear as a value in '{flt.field}' for "
+                    f"{self.dataset.display_name}. " + (
+                        f"Some real values: {', '.join(sample)}." if sample else "That field has no data yet."
+                    )
+                )
+
     # -- SQLAlchemy Core building --------------------------------------
     def _table(self) -> Table:
         md = MetaData()
@@ -224,6 +273,7 @@ class QueryExecutor:
         if not self.connector.supports_pushdown():
             return self._execute_pull(plan)
 
+        self._check_filters_pushdown(plan)
         stmt, grouping, kind = self._build_statement(plan)
         rows, sql_text, duration_ms = self._run(stmt)
 
@@ -252,6 +302,7 @@ class QueryExecutor:
         needed = set(self.dimensions()) | set(self.measures()) | set(self.date_fields())
         df = self.connector.read_table(self.dataset.physical_name, columns=sorted(needed) or None)
         n_egressed = df.height
+        self._check_filters_df(df, plan)
 
         for flt in plan.filters or []:
             if flt.value in (None, "") or flt.field not in df.columns:

@@ -15,17 +15,73 @@ class Period(BaseModel):
     end: Optional[str] = None
 
 class FinancialAnalysisPlan(BaseModel):
-    metric: str
-    analysis: str
+    # Optional (not falsely-required) so the LLM's structured output can
+    # signal "couldn't determine this" with a real null instead of being
+    # forced to emit the literal string "None" — see FinanceEngine.validate.
+    metric: Optional[str] = None
+    analysis: Optional[str] = None
     period: Optional[Period] = None
     comparison: Optional[str] = "none"
     filters: Optional[List[Filter]] = None
     group_by: Optional[List[str]] = None
     limit: Optional[int] = None
 
+# What this dataset can actually be asked about — used to catch a plan that
+# doesn't correspond to anything real before it reaches the calculation
+# engine, rather than letting an unrecognized metric/field/value silently
+# fall through to "total of everything" and get narrated as if meaningful.
+VALID_METRICS = {"revenue", "expenses", "budget", "margin", "spend"}
+FILTERABLE_FIELDS = {"department", "category", "region", "vendor", "account"}
+
+
+class PlanValidationError(ValueError):
+    pass
+
+
 class FinanceEngine:
     def __init__(self, db: Session):
         self.db = db
+        self._distinct_cache: dict = {}
+
+    def _distinct_values(self, field: str) -> set:
+        """Actual values seen in either table for a filterable field, so a
+        filter can be checked against reality instead of just executed."""
+        if field in self._distinct_cache:
+            return self._distinct_cache[field]
+        values: set = set()
+        for model in (Transaction, Budget):
+            if hasattr(model, field):
+                col = getattr(model, field)
+                values.update(v for (v,) in self.db.query(col).distinct().all() if v is not None)
+        self._distinct_cache[field] = values
+        return values
+
+    def validate(self, plan: FinancialAnalysisPlan) -> None:
+        """Raise PlanValidationError when the plan can't be meaningfully
+        answered from this dataset, instead of silently computing a number
+        over the wrong (or no) data and letting the narrative step dress it
+        up as a real answer."""
+        if not plan.metric or plan.metric.lower() not in VALID_METRICS:
+            raise PlanValidationError(
+                "I can only analyze revenue, expenses, budget, margin, or spend from "
+                "this dataset, and couldn't map your question to one of those."
+            )
+        for f in plan.filters or []:
+            if f.value in (None, ""):
+                continue
+            if f.field not in FILTERABLE_FIELDS:
+                raise PlanValidationError(
+                    f"This dataset doesn't have a '{f.field}' field. You can filter by: "
+                    f"{', '.join(sorted(FILTERABLE_FIELDS))}."
+                )
+            if f.operator != "equals":
+                continue
+            known = self._distinct_values(f.field)
+            if known and str(f.value) not in known:
+                raise PlanValidationError(
+                    f"'{f.value}' isn't a {f.field} in this dataset. Available "
+                    f"{f.field}s: {', '.join(sorted(str(v) for v in known))}."
+                )
 
     def _get_base_df(self, metric: str) -> pl.DataFrame:
         if metric in ["budget"]:

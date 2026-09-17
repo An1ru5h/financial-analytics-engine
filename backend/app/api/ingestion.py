@@ -12,12 +12,25 @@ from typing import Optional
 router = APIRouter(prefix="/api/ingestion", tags=["ingestion"])
 
 
-def _check_upload_size(content: bytes) -> None:
-    if len(content) > settings.MAX_UPLOAD_BYTES:
-        raise HTTPException(
-            status_code=413,
-            detail=f"File too large — max {settings.MAX_UPLOAD_BYTES // (1024 * 1024)}MB.",
-        )
+async def _read_upload_capped(file: UploadFile) -> bytes:
+    """Read the upload in chunks and abort as soon as it crosses the limit,
+    instead of buffering an arbitrarily large body into memory first and
+    only checking its size afterward."""
+    limit = settings.MAX_UPLOAD_BYTES
+    chunks: list = []
+    total = 0
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > limit:
+            raise HTTPException(
+                status_code=413,
+                detail=f"File too large — max {limit // (1024 * 1024)}MB.",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 @router.post("/dataset")
@@ -35,8 +48,7 @@ async def upload_dataset(
     # table, which is harmless, and isn't worth changing loader.py's
     # signature for.
     physical = physical_table_name(user.org_id, display)
-    content = await file.read()
-    _check_upload_size(content)
+    content = await _read_upload_capped(file)
     try:
         columns, n_rows = load_tabular(app_engine, content, file.filename, physical)
     except ValueError as e:

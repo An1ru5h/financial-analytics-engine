@@ -8,7 +8,7 @@ from openai import OpenAI
 from typing import Optional
 from sqlalchemy.orm import Session
 
-from app.engine.calculations import FinanceEngine, FinancialAnalysisPlan
+from app.engine.calculations import FinanceEngine, FinancialAnalysisPlan, PlanValidationError as LegacyPlanValidationError
 from app.engine.executor import QueryExecutor, PlanValidationError
 from app.engine.planner import generate_plan
 from app.engine.resolver import DatasetContext
@@ -105,29 +105,45 @@ class Orchestrator:
     # ------------------------------------------------------------------
     # Legacy financial path (sample transactions/budgets) — unchanged
     # ------------------------------------------------------------------
+    def _sample_date_range(self) -> str:
+        """The transactions table's actual min/max date, computed fresh each
+        call rather than hardcoded — a hardcoded range drifts stale as more
+        sample data is seeded and silently truncates unscoped questions."""
+        from sqlalchemy import func
+        from app.engine.calculations import Transaction
+
+        row = self.db.query(func.min(Transaction.date), func.max(Transaction.date)).first()
+        if not row or not row[0]:
+            return "no transactions loaded yet"
+        return f"{row[0].isoformat()} to {row[1].isoformat()}"
+
     def generate_query_plan(self, question: str) -> FinancialAnalysisPlan:
         response = client.beta.chat.completions.parse(
             model=os.getenv("SIDWELL_PLANNER_MODEL", "meta-llama/llama-3.1-8b-instruct"),
             messages=[
                 {
                     "role": "system",
-                    "content": """You are an enterprise financial query planner for Sidwell.
-Current Context: The active fiscal year is 2026. The database contains transactional data for 2026 (Jan 2026 to Jun 2026).
+                    "content": f"""You are an enterprise financial query planner for Sidwell.
+Current Context: The active fiscal year is 2026. Transactional data actually available covers {self._sample_date_range()}.
 
 Translate the user's question into a structured FinancialAnalysisPlan.
 
 Rules:
-- Valid metrics: revenue, expenses, budget, margin, spend.
+- Valid metrics: revenue, expenses, budget, margin, spend. If the question isn't
+  actually about one of these (e.g. off-topic, or asks about a concept this
+  dataset doesn't have), leave metric null — do not guess.
 - Valid analyses: total, variance, growth, trend, ranking, driver_analysis, waterfall, bridge, completeness, anomalies, audit.
 - Valid comparisons: budget, previous_period, none.
 - Valid group_by dimensions: department, category, region, vendor, account.
-- Filters: ONLY create filters when a specific entity is requested (e.g. department='Marketing' or region='US'). Do NOT add filters with empty or null values.
+- Filters: ONLY create filters when a specific entity is requested (e.g. department='Marketing' or region='US'). Do NOT add filters with empty or null values. Use the entity name exactly as the user wrote it — do not normalize or guess a different one.
 - When the user asks 'by department' or 'breakdown by category', use group_by, NOT filters.
 - When the user asks for a 'trend' or 'monthly trend' or 'spending over time', set analysis='trend' and group_by=['month'].
 - If the user asks about a 'waterfall' or 'bridge' or walk from budget to actuals, set analysis='waterfall', comparison='budget', and set appropriate group_by (default to ['department']).
 - If the user asks about 'missing data', 'unposted entries', 'anomalies', or 'risks', set analysis='completeness', comparison='budget', and set appropriate group_by (default to ['department']).
 - If the user asks about variance or why expenses are over budget, set analysis='variance', comparison='budget', and set appropriate group_by (default to ['department']).
-- For period bounds, use standard ISO dates (YYYY-MM-DD) within the 2026 fiscal year unless specified otherwise.
+- Only set `period` when the user asks for a specific timeframe; use ISO dates
+  (YYYY-MM-DD) within the available range shown above. Otherwise leave it null
+  — do not default to any particular window.
 """,
                 },
                 {"role": "user", "content": question},
@@ -139,6 +155,15 @@ Rules:
     def _run_legacy(self, question: str, ctx: Optional[DatasetContext]) -> dict:
         try:
             plan = self.generate_query_plan(question)
+            try:
+                self.engine.validate(plan)
+            except LegacyPlanValidationError as e:
+                return {
+                    "text": str(e),
+                    "data": {},
+                    "plan": plan.model_dump(),
+                    "evidence": "Plan rejected before execution — the question didn't map to this dataset.",
+                }
             data = self.engine.execute(plan)
             explanation = self._explain(question, plan.model_dump_json(), data, "Sample Data")
 
@@ -159,7 +184,7 @@ Rules:
                     "summary_rows_returned": len(data.get("drivers", data.get("breakdown", []))),
                     "audit_compliance": "Deterministic in-process calculation",
                 },
-                "evidence": f"Executed a {plan.analysis} analysis on the sample dataset.",
+                "evidence": f"Executed a {plan.analysis or 'total'} analysis on the sample dataset.",
             }
         except Exception as e:
             err_str = str(e).lower()
@@ -193,7 +218,7 @@ Rules:
 
         Response Structure (Executive Decision Grade):
         1. **Executive Summary & Key Drivers**: 2-3 concise bullets on what moved and the primary root causes (bold key figures and percentages).
-        2. **Audit & Data Grounding**: One sentence confirming the exact source numbers and mathematical verification.
+        2. **Audit & Data Grounding**: One sentence confirming the exact source numbers and mathematical verification. If the Analysis Plan has a `period`, state the exact date range the figures cover — a reader must never have to guess whether a number is for a specific window or all available data.
         3. **Actionable Recommendation / Next Investigation**: 1-2 concrete, high-impact recommendations or a specific drill-down.
 
         Keep it executive-ready and free of filler. Do not paste raw JSON or full tables (the UI renders charts/tables separately).

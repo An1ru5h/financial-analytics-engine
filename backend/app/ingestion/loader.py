@@ -16,6 +16,25 @@ from app.connectors.base import normalize_type
 
 _SAFE = re.compile(r"[^a-z0-9_]+")
 
+# Tried in order, whole-column (not per-row) so a column is parsed with one
+# consistent format rather than pandas' `format="mixed"`, which infers a
+# format per value and can silently disagree with itself between pandas
+# versions/platforms on ambiguous strings like "05-01-2026" (see the CI
+# failure this replaced: identical input parsed as a date locally but as a
+# string on Linux/Python 3.11 CI runners).
+_DATE_FORMATS = ("%Y-%m-%d", "%d-%m-%Y", "%m-%d-%Y", "%Y/%m/%d", "%d/%m/%Y", "%m/%d/%Y")
+
+
+def _best_date_parse(series: pd.Series):
+    """Return the (parsed, hit_rate) for whichever single format matches most values."""
+    best_parsed, best_rate = None, 0.0
+    for fmt in _DATE_FORMATS:
+        parsed = pd.to_datetime(series, format=fmt, errors="coerce")
+        rate = parsed.notna().mean()
+        if rate > best_rate:
+            best_parsed, best_rate = parsed, rate
+    return best_parsed, best_rate
+
 
 def sanitize_identifier(name: str, fallback: str = "col") -> str:
     s = _SAFE.sub("_", str(name).strip().lower()).strip("_")
@@ -60,8 +79,8 @@ def load_tabular(
     date_cols = set()
     for col in df.columns:
         if df[col].dtype == object:
-            parsed = pd.to_datetime(df[col], errors="coerce", format="mixed")
-            if parsed.notna().mean() > 0.8:
+            parsed, rate = _best_date_parse(df[col])
+            if rate > 0.8:
                 df[col] = parsed.dt.date
                 date_cols.add(col)
 

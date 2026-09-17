@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.db.session import engine, get_db, SessionLocal
 from app.db import models
 from app.db.base import Base
-from app.api import ingestion, chat, sources, datasets, auth as auth_api
+from app.api import ingestion, chat, sources, datasets, auth as auth_api, clients, invites, me
 from app.core.config import settings
 from app.db.sample_sales import seed_sample_sales, TABLE_NAME as SAMPLE_SALES_TABLE, table_exists
 
@@ -72,6 +72,9 @@ app.include_router(ingestion.router)
 app.include_router(chat.router)
 app.include_router(sources.router)
 app.include_router(datasets.router)
+app.include_router(clients.router)
+app.include_router(invites.router)
+app.include_router(me.router)
 
 
 @app.exception_handler(Exception)

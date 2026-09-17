@@ -47,6 +47,11 @@ class Settings:
     OTP_MAX_ATTEMPTS: int = int(os.getenv("OTP_MAX_ATTEMPTS", "5"))
     OTP_RESEND_COOLDOWN_SECONDS: int = int(os.getenv("OTP_RESEND_COOLDOWN_SECONDS", "60"))
 
+    # Canonical frontend origin used to build links sent in emails (e.g. an
+    # invite link). Distinct from CORS_ORIGINS, which is a list of *allowed*
+    # origins, not a single canonical one to build URLs against.
+    FRONTEND_BASE_URL: str = os.getenv("FRONTEND_BASE_URL", "http://localhost:3000")
+
     # --- Operational limits -------------------------------------------------
     # Per-user request cap on the LLM-backed chat endpoints (sliding 60s window).
     CHAT_RATE_LIMIT_PER_MINUTE: int = int(os.getenv("CHAT_RATE_LIMIT_PER_MINUTE", "20"))

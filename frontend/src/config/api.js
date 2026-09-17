@@ -23,8 +23,21 @@ export const API_ENDPOINTS = {
   datasetFields: (id) => `${API_BASE_URL}/api/datasets/${id}/fields`,
   datasetPreview: (id, limit = 50) => `${API_BASE_URL}/api/datasets/${id}/preview?limit=${limit}`,
 
+  clients: `${API_BASE_URL}/api/clients`,
+  me: `${API_BASE_URL}/api/me`,
+  invites: `${API_BASE_URL}/api/invites`,
+  acceptInvite: `${API_BASE_URL}/api/invites/accept`,
+
   health: `${API_BASE_URL}/api/health`,
 };
+
+// The client currently being viewed (a firm's end client — see the Client
+// switcher in App.js). Set once on load/switch; apiFetch/apiUpload attach it
+// to every request from here, so call sites don't each need to thread it in.
+let activeClientId = null;
+export function setActiveClientId(id) {
+  activeClientId = id;
+}
 
 /** Raised when the request never reached the server (offline, DNS, CORS, backend down). */
 function networkError() {
@@ -48,6 +61,7 @@ export async function apiFetch(url, { method = 'GET', body, headers = {} } = {})
       headers: {
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(activeClientId ? { 'X-Client-Id': String(activeClientId) } : {}),
         ...headers,
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -78,7 +92,10 @@ export async function apiUpload(url, formData) {
   try {
     res = await fetch(url, {
       method: 'POST',
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(activeClientId ? { 'X-Client-Id': String(activeClientId) } : {}),
+      },
       body: formData,
     });
   } catch {

@@ -2,7 +2,7 @@ import React, { useState, memo } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
-function ChatMessage({ message, isMobile = false }) {
+function ChatMessage({ message, isMobile = false, datasetLabel, orgName, clientName }) {
   const isUser = message.role === 'user';
   const [showEvidence, setShowEvidence] = useState(false);
   const [viewMode, setViewMode] = useState('chart'); // 'chart' or 'table'
@@ -75,22 +75,61 @@ function ChatMessage({ message, isMobile = false }) {
     document.body.removeChild(link);
   };
 
-  // Export Executive Brief (.md) handler
-  const handleExportBrief = () => {
-    const filename = `sidwell_executive_brief_${new Date().toISOString().slice(0, 10)}.md`;
-    let report = `# SIDWELL EXECUTIVE FINANCIAL INTELLIGENCE BRIEF\n`;
-    report += `Date Generated: ${new Date().toLocaleString()}\n`;
-    report += `Audit Lineage Trace: ${message.audit_metadata?.trace_id || 'AUDIT-TRACE-ACTIVE'}\n`;
-    report += `Warehouse / Data Mart: ${message.audit_metadata?.target_warehouse || 'Analytics Mart'}\n\n`;
-    report += `## 1. Executive Findings & Decision Framework\n${message.content}\n\n`;
-    if (message.pushdown_sql) {
-      report += `## 2. In-Warehouse Pushdown SQL (Lineage Proof)\n\`\`\`sql\n${message.pushdown_sql}\n\`\`\`\n\n`;
-    }
-    if (message.plan) {
-      report += `## 3. Deterministic DSL Execution Plan\n\`\`\`json\n${JSON.stringify(message.plan, null, 2)}\n\`\`\`\n`;
-    }
+  // Export Executive Brief (.html) handler — a self-contained styled
+  // document (no external assets/libraries) a client can be handed directly,
+  // rather than a raw markdown dump. Print → Save as PDF covers PDF needs
+  // without adding a PDF library.
+  const escapeHtml = (s) =>
+    String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-    const blob = new Blob([report], { type: 'text/markdown;charset=utf-8' });
+  const handleExportBrief = () => {
+    const filename = `sidwell_executive_brief_${new Date().toISOString().slice(0, 10)}.html`;
+    const generatedAt = new Date().toLocaleString();
+    const traceId = message.audit_metadata?.trace_id || 'AUDIT-TRACE-ACTIVE';
+    const warehouse = message.audit_metadata?.target_warehouse || 'Analytics Mart';
+
+    const html = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Sidwell Executive Brief</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: #1e293b; margin: 0; background: #f8fafc; }
+  .page { max-width: 760px; margin: 0 auto; padding: 48px 32px; }
+  .letterhead { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #1e293b; padding-bottom: 16px; margin-bottom: 24px; }
+  .letterhead h1 { font-size: 20px; margin: 0; letter-spacing: 0.02em; }
+  .letterhead .meta { text-align: right; font-size: 11px; color: #64748b; line-height: 1.5; }
+  .context { display: flex; gap: 24px; flex-wrap: wrap; font-size: 12px; color: #475569; margin-bottom: 28px; }
+  .context b { color: #1e293b; }
+  h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 0.06em; color: #475569; margin: 28px 0 10px; }
+  .content { white-space: pre-wrap; font-size: 14px; line-height: 1.6; }
+  pre { background: #0f172a; color: #cbd5e1; padding: 14px 16px; border-radius: 8px; font-size: 12px; overflow-x: auto; white-space: pre-wrap; }
+  @media print { body { background: #fff; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="letterhead">
+    <h1>SIDWELL — Executive Financial Intelligence Brief</h1>
+    <div class="meta">Generated ${escapeHtml(generatedAt)}<br>Trace ${escapeHtml(traceId)}</div>
+  </div>
+  <div class="context">
+    ${orgName ? `<span><b>Firm:</b> ${escapeHtml(orgName)}</span>` : ''}
+    ${clientName ? `<span><b>Client:</b> ${escapeHtml(clientName)}</span>` : ''}
+    ${datasetLabel ? `<span><b>Dataset:</b> ${escapeHtml(datasetLabel)}</span>` : ''}
+    <span><b>Warehouse:</b> ${escapeHtml(warehouse)}</span>
+  </div>
+
+  <h2>Executive Findings &amp; Decision Framework</h2>
+  <div class="content">${escapeHtml(message.content)}</div>
+
+  ${message.pushdown_sql ? `<h2>In-Warehouse Pushdown SQL (Lineage Proof)</h2><pre>${escapeHtml(message.pushdown_sql)}</pre>` : ''}
+  ${message.plan ? `<h2>Deterministic DSL Execution Plan</h2><pre>${escapeHtml(JSON.stringify(message.plan, null, 2))}</pre>` : ''}
+</div>
+</body>
+</html>`;
+
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -359,7 +398,7 @@ function ChatMessage({ message, isMobile = false }) {
               className="text-xs font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-1.5 bg-white hover:bg-slate-100 px-3 py-1.5 rounded-lg transition-colors border border-slate-200/80 shadow-2xs"
             >
               <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-              Export Executive Brief (.md)
+              Export Executive Brief (.html)
             </button>
           </div>
 
@@ -368,8 +407,10 @@ function ChatMessage({ message, isMobile = false }) {
               {/* Audit Lineage Header */}
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
                 <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                  <span className="font-sans font-bold text-white text-xs">Direct Analytical Pushdown</span>
+                  <span className={`w-2 h-2 rounded-full ${message.pushdown_sql ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'}`}></span>
+                  <span className="font-sans font-bold text-white text-xs">
+                    {message.pushdown_sql ? 'Direct Analytical Pushdown' : 'Local Computation (In-Memory)'}
+                  </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-950 text-emerald-400 border border-emerald-800 font-sans font-semibold">
@@ -401,7 +442,7 @@ function ChatMessage({ message, isMobile = false }) {
                 </div>
                 <div>
                   <span className="text-slate-500 block text-[10px] uppercase">Execution Mode</span>
-                  <span className="text-slate-300">Pushdown SQL</span>
+                  <span className="text-slate-300">{message.pushdown_sql ? 'Pushdown SQL' : 'Polars (local)'}</span>
                 </div>
               </div>
 

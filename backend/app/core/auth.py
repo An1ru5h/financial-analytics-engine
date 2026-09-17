@@ -267,3 +267,17 @@ async def get_current_user(
 
 async def get_current_org_id(user: models.User = Depends(get_current_user)) -> int:
     return user.org_id
+
+
+async def require_owner(user: models.User = Depends(get_current_user)) -> models.User:
+    """Gate for owner-only actions (e.g. inviting a teammate).
+
+    `role` isn't checked anywhere else in the codebase today — this is scoped
+    narrowly to the one action that needs it, not a general RBAC system.
+    """
+    if user.role != "owner":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the organization owner can do this.",
+        )
+    return user

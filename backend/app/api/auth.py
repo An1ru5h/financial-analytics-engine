@@ -22,6 +22,7 @@ import re
 import secrets
 from datetime import datetime, timedelta
 from hashlib import sha256
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, field_validator
@@ -65,6 +66,12 @@ class OtpRequest(BaseModel):
 class OtpVerify(BaseModel):
     email: str
     code: str
+    # Set when the user arrived via an invite link. When present, org
+    # provisioning is deferred to POST /api/invites/accept (called by the
+    # frontend right after this returns) instead of happening here — otherwise
+    # a brand-new firebase_uid would already have its own Organization by the
+    # time the invite-accept call runs, and accept would have nothing to do.
+    invite_token: Optional[str] = None
 
     @field_validator("email")
     @classmethod
@@ -185,7 +192,7 @@ def verify_otp(payload: OtpVerify, db: Session = Depends(get_db)):
     # Mint before consuming: if Firebase is briefly unavailable we do not want to
     # have burned a code the user typed correctly and make them request another.
     # Brute force is already bounded by the attempt cap above.
-    token = _mint_custom_token(email, db)
+    token = _mint_custom_token(email, db, skip_provisioning=bool(payload.invite_token))
 
     record.consumed_at = datetime.utcnow()
     db.commit()
@@ -193,7 +200,7 @@ def verify_otp(payload: OtpVerify, db: Session = Depends(get_db)):
     return {"token": token, "email": email}
 
 
-def _mint_custom_token(email: str, db: Session) -> str:
+def _mint_custom_token(email: str, db: Session, skip_provisioning: bool = False) -> str:
     """Find or create the Firebase user for this address and mint a custom token.
 
     Requires a real service-account credential (FIREBASE_CREDENTIALS_JSON) —
@@ -226,12 +233,16 @@ def _mint_custom_token(email: str, db: Session) -> str:
 
     # Mirror the app-side provisioning the ID-token path already does, so the
     # user has an Organization before their first authenticated request.
-    try:
-        core_auth._get_or_create_org_user(
-            db, core_auth.AuthenticatedUser(uid=fb_user.uid, email=email)
-        )
-    except Exception as e:  # non-fatal: the ID-token path will provision on first call
-        logger.warning("Org provisioning after OTP sign-in failed: %s: %s", type(e).__name__, e)
-        db.rollback()
+    # Skipped when arriving via an invite link — the frontend calls
+    # POST /api/invites/accept immediately after this, which creates the User
+    # row on the *inviting* org instead of a brand-new one.
+    if not skip_provisioning:
+        try:
+            core_auth._get_or_create_org_user(
+                db, core_auth.AuthenticatedUser(uid=fb_user.uid, email=email)
+            )
+        except Exception as e:  # non-fatal: the ID-token path will provision on first call
+            logger.warning("Org provisioning after OTP sign-in failed: %s: %s", type(e).__name__, e)
+            db.rollback()
 
     return token.decode() if isinstance(token, bytes) else token

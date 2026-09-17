@@ -18,7 +18,7 @@ function SuggestedPrompts({ onSelectPrompt }) {
     {
       title: "Top 5 Vendor Concentration",
       subtitle: "Operational spend breakdown & supplier risk",
-      prompt: "Vendor Concentration: Who are our top 5 vendors by operational spend?",
+      prompt: "Vendor Concentration: Who are your client’s top 5 vendors by operational spend?",
       icon: (
         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-indigo-600">
           <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
@@ -45,7 +45,7 @@ function SuggestedPrompts({ onSelectPrompt }) {
     {
       title: "Monthly Spend Trajectory",
       subtitle: "Annual run-rate and regional expense trends",
-      prompt: "What is our monthly spending trajectory and run-rate this year?",
+      prompt: "What is your client’s monthly spending trajectory and run-rate this year?",
       icon: (
         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-emerald-600">
           <polyline points="22 7 13.5 15.5 8.5 10.5 2 17" />
@@ -64,7 +64,7 @@ function SuggestedPrompts({ onSelectPrompt }) {
           <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse"></span>
           Financial Decision Support
         </div>
-        <h1 className="text-xl md:text-2xl font-bold text-slate-900 tracking-tight">How can I help with your financial data today?</h1>
+        <h1 className="text-xl md:text-2xl font-bold text-slate-900 tracking-tight">How can I help with your client’s financial data today?</h1>
         <p className="text-xs text-slate-500 max-w-md mx-auto">Deterministic variance analysis, vendor intelligence, and verified audit lineage.</p>
       </div>
       

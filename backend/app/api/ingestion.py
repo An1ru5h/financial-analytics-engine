@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db, engine as app_engine
 from app.db import models
 from app.core.auth import get_current_user
+from app.core.client_scope import get_current_client_id
 from app.ingestion.loader import load_tabular, physical_table_name
 from app.api.datasets import _default_role
 from app.core.config import settings
@@ -25,9 +26,14 @@ async def upload_dataset(
     name: Optional[str] = Form(None),
     db: Session = Depends(get_db),
     user: models.User = Depends(get_current_user),
+    client_id: int = Depends(get_current_client_id),
 ):
     """Load a CSV/XLSX file into a new queryable dataset (a 'file' source)."""
     display = (name or file.filename.rsplit(".", 1)[0]).strip()
+    # Physical table namespacing stays org-scoped (not per-client): a
+    # client-name collision within an org just creates a second physical
+    # table, which is harmless, and isn't worth changing loader.py's
+    # signature for.
     physical = physical_table_name(user.org_id, display)
     content = await file.read()
     _check_upload_size(content)
@@ -38,6 +44,7 @@ async def upload_dataset(
 
     src = models.DataSource(
         org_id=user.org_id,
+        client_id=client_id,
         name=f"{display} (file)",
         kind="file",
         config_json={"physical_name": physical, "original_filename": file.filename},
@@ -47,6 +54,7 @@ async def upload_dataset(
     db.flush()
     ds = models.Dataset(
         org_id=user.org_id,
+        client_id=client_id,
         data_source_id=src.id,
         physical_name=physical,
         display_name=display or physical,

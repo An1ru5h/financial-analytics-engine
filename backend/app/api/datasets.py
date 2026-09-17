@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.connectors.factory import get_connector
 from app.core.auth import get_current_user
+from app.core.client_scope import get_current_client_id
 from app.db import models
 from app.db.session import get_db
 from app.engine.resolver import ensure_sample_source
@@ -66,11 +67,15 @@ def _serialize(ds: models.Dataset) -> dict:
 
 
 @router.get("")
-def list_datasets(db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
-    ensure_sample_source(db, user.org_id)
+def list_datasets(
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+    client_id: int = Depends(get_current_client_id),
+):
+    ensure_sample_source(db, user.org_id, client_id)
     rows = (
         db.query(models.Dataset)
-        .filter(models.Dataset.org_id == user.org_id)
+        .filter(models.Dataset.org_id == user.org_id, models.Dataset.client_id == client_id)
         .order_by(models.Dataset.id)
         .all()
     )
@@ -79,11 +84,18 @@ def list_datasets(db: Session = Depends(get_db), user: models.User = Depends(get
 
 @router.post("")
 def register_dataset(
-    req: DatasetCreate, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)
+    req: DatasetCreate,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+    client_id: int = Depends(get_current_client_id),
 ):
     src = (
         db.query(models.DataSource)
-        .filter(models.DataSource.id == req.data_source_id, models.DataSource.org_id == user.org_id)
+        .filter(
+            models.DataSource.id == req.data_source_id,
+            models.DataSource.org_id == user.org_id,
+            models.DataSource.client_id == client_id,
+        )
         .first()
     )
     if src is None:
@@ -109,6 +121,7 @@ def register_dataset(
 
     ds = models.Dataset(
         org_id=user.org_id,
+        client_id=client_id,
         data_source_id=src.id,
         physical_name=req.physical_name,
         display_name=req.display_name or req.physical_name.replace("_", " ").title(),
@@ -134,9 +147,12 @@ def register_dataset(
 
 @router.get("/{dataset_id}")
 def get_dataset(
-    dataset_id: int, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)
+    dataset_id: int,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+    client_id: int = Depends(get_current_client_id),
 ):
-    return _serialize(_owned(db, user, dataset_id))
+    return _serialize(_owned(db, user, client_id, dataset_id))
 
 
 @router.put("/{dataset_id}/fields")
@@ -145,8 +161,9 @@ def update_fields(
     req: FieldsUpdate,
     db: Session = Depends(get_db),
     user: models.User = Depends(get_current_user),
+    client_id: int = Depends(get_current_client_id),
 ):
-    ds = _owned(db, user, dataset_id)
+    ds = _owned(db, user, client_id, dataset_id)
     by_name = {f.name: f for f in ds.fields}
     for upd in req.fields:
         f = by_name.get(upd.name)
@@ -171,8 +188,9 @@ def preview_dataset(
     limit: int = 50,
     db: Session = Depends(get_db),
     user: models.User = Depends(get_current_user),
+    client_id: int = Depends(get_current_client_id),
 ):
-    ds = _owned(db, user, dataset_id)
+    ds = _owned(db, user, client_id, dataset_id)
     src = db.get(models.DataSource, ds.data_source_id)
     try:
         df = get_connector(src).read_table(ds.physical_name, limit=min(max(limit, 1), 500))
@@ -183,9 +201,12 @@ def preview_dataset(
 
 @router.delete("/{dataset_id}")
 def delete_dataset(
-    dataset_id: int, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)
+    dataset_id: int,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+    client_id: int = Depends(get_current_client_id),
 ):
-    ds = _owned(db, user, dataset_id)
+    ds = _owned(db, user, client_id, dataset_id)
     if ds.data_source and ds.data_source.kind == "sample":
         raise HTTPException(status_code=400, detail="Built-in sample datasets cannot be removed.")
     db.delete(ds)
@@ -193,10 +214,14 @@ def delete_dataset(
     return {"success": True, "message": f"Dataset '{ds.display_name}' removed."}
 
 
-def _owned(db: Session, user: models.User, dataset_id: int) -> models.Dataset:
+def _owned(db: Session, user: models.User, client_id: int, dataset_id: int) -> models.Dataset:
     ds = (
         db.query(models.Dataset)
-        .filter(models.Dataset.id == dataset_id, models.Dataset.org_id == user.org_id)
+        .filter(
+            models.Dataset.id == dataset_id,
+            models.Dataset.org_id == user.org_id,
+            models.Dataset.client_id == client_id,
+        )
         .first()
     )
     if ds is None:

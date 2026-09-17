@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.db import models
 from app.db.session import get_db
 from app.core.auth import get_current_user
+from app.core.client_scope import get_current_client_id
 from app.core.config import settings
 from app.core.rate_limit import check_rate_limit
 from app.engine.orchestrator import Orchestrator
@@ -38,17 +39,17 @@ class ChatRequest(BaseModel):
         return v
 
 
-def _persist(db: Session, user: models.User, req: ChatRequest, result: dict):
+def _persist(db: Session, user: models.User, client_id: int, req: ChatRequest, result: dict):
     try:
         db.add(
             models.ChatMessageRow(
-                org_id=user.org_id, user_id=user.id, session_id=req.session_id,
+                org_id=user.org_id, client_id=client_id, user_id=user.id, session_id=req.session_id,
                 role="user", content=req.message,
             )
         )
         db.add(
             models.ChatMessageRow(
-                org_id=user.org_id, user_id=user.id, session_id=req.session_id,
+                org_id=user.org_id, client_id=client_id, user_id=user.id, session_id=req.session_id,
                 role="assistant", content=result.get("text", ""),
                 payload_json={
                     "data": result.get("data"),
@@ -70,11 +71,12 @@ def send_message(
     req: ChatRequest,
     db: Session = Depends(get_db),
     user: models.User = Depends(get_current_user),
+    client_id: int = Depends(get_current_client_id),
 ):
     check_rate_limit(f"chat:{user.org_id}", settings.CHAT_RATE_LIMIT_PER_MINUTE)
 
     try:
-        ctx = get_dataset_context(db, user.org_id, req.dataset_id)
+        ctx = get_dataset_context(db, user.org_id, client_id, req.dataset_id)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
@@ -84,7 +86,7 @@ def send_message(
         logger.exception("Chat orchestration failed for org_id=%s dataset_id=%s", user.org_id, req.dataset_id)
         raise HTTPException(status_code=502, detail="Analysis failed — please try again in a moment.")
 
-    _persist(db, user, req, result)
+    _persist(db, user, client_id, req, result)
     return result
 
 
@@ -93,11 +95,12 @@ async def stream_message(
     req: ChatRequest,
     db: Session = Depends(get_db),
     user: models.User = Depends(get_current_user),
+    client_id: int = Depends(get_current_client_id),
 ):
     check_rate_limit(f"chat:{user.org_id}", settings.CHAT_RATE_LIMIT_PER_MINUTE)
 
     try:
-        ctx = get_dataset_context(db, user.org_id, req.dataset_id)
+        ctx = get_dataset_context(db, user.org_id, client_id, req.dataset_id)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
@@ -107,7 +110,7 @@ async def stream_message(
         logger.exception("Chat orchestration failed for org_id=%s dataset_id=%s", user.org_id, req.dataset_id)
         raise HTTPException(status_code=502, detail="Analysis failed — please try again in a moment.")
 
-    _persist(db, user, req, result)
+    _persist(db, user, client_id, req, result)
 
     async def event_generator():
         text = result.get("text", "")
@@ -136,8 +139,11 @@ def get_history(
     limit: int = 100,
     db: Session = Depends(get_db),
     user: models.User = Depends(get_current_user),
+    client_id: int = Depends(get_current_client_id),
 ):
-    q = db.query(models.ChatMessageRow).filter(models.ChatMessageRow.org_id == user.org_id)
+    q = db.query(models.ChatMessageRow).filter(
+        models.ChatMessageRow.org_id == user.org_id, models.ChatMessageRow.client_id == client_id
+    )
     if session_id:
         q = q.filter(models.ChatMessageRow.session_id == session_id)
     rows = q.order_by(models.ChatMessageRow.id.desc()).limit(min(limit, 500)).all()

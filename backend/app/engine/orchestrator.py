@@ -1,5 +1,6 @@
 import os
 import json
+import logging
 import datetime
 import uuid
 from dotenv import load_dotenv
@@ -25,6 +26,8 @@ client = OpenAI(
 )
 
 EXPLAINER_MODEL = os.getenv("SIDWELL_EXPLAINER_MODEL", "openai/gpt-4o-mini")
+
+logger = logging.getLogger(__name__)
 
 
 def _describe_legacy_sql(plan: FinancialAnalysisPlan) -> str:
@@ -67,9 +70,8 @@ class Orchestrator:
         )
         plan, used_fallback = generate_plan(executor, question)
         fallback_note = (
-            " (Note: the AI planner was unavailable, so this used a simpler "
-            "keyword-based interpretation of your question — it may not fully "
-            "reflect what you asked. Please verify against the data below.)"
+            " (This answer used a simplified keyword-based interpretation of "
+            "your question. Please double-check it against the data below.)"
             if used_fallback
             else ""
         )
@@ -180,7 +182,8 @@ Rules:
     def _explain(self, question: str, plan_repr, data, dataset_label: str) -> str:
         plan_str = plan_repr if isinstance(plan_repr, str) else json.dumps(plan_repr)
         explanation_prompt = f"""
-        You are Sidwell, an enterprise AI data-intelligence analyst supporting the CFO and executive team.
+        You are Sidwell, an enterprise AI data-intelligence analyst helping a finance or advisory firm
+        analyze a client company's data on behalf of that client's CFO and executive team.
         Analyze the user's question using the provided deterministic query results.
 
         Dataset: {dataset_label}
@@ -202,8 +205,9 @@ Rules:
             )
             return res.choices[0].message.content
         except Exception as e:
+            logger.exception("narrative generation failed for dataset=%s", dataset_label)
             return (
                 f"Here are the results for **{dataset_label}**. "
-                f"(Narrative unavailable — LLM error: {e}.) "
-                "See the chart and audit panel for the exact figures and the SQL that produced them."
+                "A written narrative isn't available right now — see the chart "
+                "and audit panel below for the exact figures."
             )

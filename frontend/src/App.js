@@ -5,9 +5,12 @@ import ChatMessage from './components/ChatMessage';
 import DatabaseInterface from './components/DatabaseInterface';
 import { DataCloudIcon } from './components/DataCloudIcons';
 import AuthModal from './components/AuthModal';
+import InviteModal from './components/InviteModal';
 import SidwellLogo from './components/SidwellLogo';
 import { onAuthUserChange, logOut, completeCustomTokenSignIn } from './firebase';
-import { API_ENDPOINTS, apiFetch } from './config/api';
+import { API_ENDPOINTS, apiFetch, setActiveClientId } from './config/api';
+
+const INVITE_PATH_PREFIX = '/invite/';
 
 function App() {
   const [messages, setMessages] = useState([]);
@@ -27,11 +30,28 @@ function App() {
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [authError, setAuthError] = useState(null);
   const [authReady, setAuthReady] = useState(false);
+  const [me, setMe] = useState(null);
 
   // Dataset selection + persisted history
   const [datasets, setDatasets] = useState([]);
   const [selectedDatasetId, setSelectedDatasetId] = useState(null);
   const [history, setHistory] = useState([]);
+
+  // Clients (a firm's end clients — the tenancy switcher)
+  const [clients, setClients] = useState([]);
+  const [selectedClientId, setSelectedClientId] = useState(null);
+  const [isAddingClient, setIsAddingClient] = useState(false);
+  const [newClientName, setNewClientName] = useState('');
+  const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
+
+  // Invite-link landing: no router in this app, so a plain pathname check.
+  const [pendingInviteToken] = useState(() => {
+    if (typeof window === 'undefined') return null;
+    const { pathname } = window.location;
+    return pathname.startsWith(INVITE_PATH_PREFIX)
+      ? pathname.slice(INVITE_PATH_PREFIX.length).split('/')[0] || null
+      : null;
+  });
 
   const messagesEndRef = useRef(null);
 
@@ -54,11 +74,76 @@ function App() {
     }
   };
 
+  const loadMe = async () => {
+    try {
+      setMe(await apiFetch(API_ENDPOINTS.me));
+    } catch (e) {
+      /* backend not reachable yet */
+    }
+  };
+
+  const loadClients = async () => {
+    try {
+      const rows = await apiFetch(API_ENDPOINTS.clients);
+      setClients(rows || []);
+      const active = rows && rows.length ? rows[0].id : null;
+      setSelectedClientId(active);
+      setActiveClientId(active);
+      return active;
+    } catch (e) {
+      return null;
+    }
+  };
+
+  // On sign-in: accept a pending invite (if the user arrived via an invite
+  // link) *before* anything else touches the API, so a brand-new firebase
+  // account joins the inviter's org instead of getting a fresh one of its
+  // own; then load the client list (which sets the active X-Client-Id
+  // apiFetch attaches everywhere) before loading datasets/history.
   useEffect(() => {
-    loadDatasets();
-    loadHistory();
+    let cancelled = false;
+    (async () => {
+      if (user && pendingInviteToken) {
+        try {
+          await apiFetch(API_ENDPOINTS.acceptInvite, { method: 'POST', body: { token: pendingInviteToken } });
+        } catch (e) {
+          /* invalid/expired/already-used invite — fall through to the user's own workspace */
+        }
+        window.history.replaceState({}, '', '/');
+      }
+      if (cancelled) return;
+      await loadClients();
+      if (cancelled) return;
+      await loadDatasets();
+      loadHistory();
+      loadMe();
+    })();
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
+
+  const handleSwitchClient = async (id) => {
+    setSelectedClientId(id);
+    setActiveClientId(id);
+    setMessages([]);
+    setSelectedDatasetId(null);
+    await loadDatasets();
+    loadHistory();
+  };
+
+  const handleCreateClient = async () => {
+    const name = newClientName.trim();
+    if (!name) return;
+    try {
+      const created = await apiFetch(API_ENDPOINTS.clients, { method: 'POST', body: { name } });
+      setClients((prev) => [...prev, created]);
+      setNewClientName('');
+      setIsAddingClient(false);
+      await handleSwitchClient(created.id);
+    } catch (e) {
+      /* leave the inline form open so the user can retry */
+    }
+  };
 
   // Detect screen size changes
   useEffect(() => {
@@ -167,7 +252,14 @@ function App() {
           ) : (
             <div className={isMobileLayout ? 'pb-24' : 'pb-32'}>
               {messages.map((msg, idx) => (
-                <ChatMessage key={idx} message={msg} isMobile={isMobileLayout} />
+                <ChatMessage
+                  key={idx}
+                  message={msg}
+                  isMobile={isMobileLayout}
+                  datasetLabel={datasets.find((d) => d.id === selectedDatasetId)?.display_name}
+                  clientName={clients.find((c) => c.id === selectedClientId)?.name}
+                  orgName={me?.org_name}
+                />
               ))}
 
               {isLoading && (
@@ -383,6 +475,52 @@ function App() {
             </div>
           </div>
 
+          {/* Client Switcher (which of the firm's end clients is active) */}
+          {isExpanded && user && clients.length > 0 && (
+            <div className="px-3 pb-3">
+              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 px-0.5">
+                Client
+              </div>
+              <div className="flex items-center gap-1.5">
+                <select
+                  value={selectedClientId || ''}
+                  onChange={(e) => handleSwitchClient(Number(e.target.value))}
+                  className="flex-1 min-w-0 text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-white text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                >
+                  {clients.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+                <button
+                  onClick={() => setIsAddingClient((v) => !v)}
+                  title="Add a client"
+                  aria-label="Add a client"
+                  className="shrink-0 w-7 h-7 flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14" /><path d="M5 12h14" /></svg>
+                </button>
+              </div>
+              {isAddingClient && (
+                <div className="flex items-center gap-1.5 mt-1.5">
+                  <input
+                    autoFocus
+                    value={newClientName}
+                    onChange={(e) => setNewClientName(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') handleCreateClient(); }}
+                    placeholder="Client name"
+                    className="flex-1 min-w-0 text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-white text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  />
+                  <button
+                    onClick={handleCreateClient}
+                    className="shrink-0 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg px-2.5 py-1.5"
+                  >
+                    Add
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* User Account / Profile Footer */}
           <div className="p-3 border-t border-slate-200/60">
             {!authReady ? (
@@ -427,6 +565,17 @@ function App() {
                       <p className="text-xs font-semibold text-slate-900 truncate">{user.displayName || 'Investor'}</p>
                       <p className="text-[10px] text-slate-400 truncate">{user.email}</p>
                     </div>
+                    {me?.role === 'owner' && (
+                      <button
+                        onClick={() => { setIsInviteModalOpen(true); setIsUserMenuOpen(false); }}
+                        className="w-full mt-1 flex items-center space-x-2 px-3 py-2 text-xs text-slate-700 hover:bg-slate-100 rounded-lg transition-colors font-medium"
+                      >
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+                        </svg>
+                        <span>Invite teammate</span>
+                      </button>
+                    )}
                     <button
                       onClick={handleSignOut}
                       className="w-full mt-1 flex items-center space-x-2 px-3 py-2 text-xs text-rose-600 hover:bg-rose-50 rounded-lg transition-colors font-medium"
@@ -587,6 +736,52 @@ function App() {
               </div>
             </div>
 
+            {/* Client Switcher (mobile) */}
+            {user && clients.length > 0 && (
+              <div className="px-3 pb-3">
+                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 px-2">
+                  Client
+                </div>
+                <div className="flex items-center gap-1.5 px-2">
+                  <select
+                    value={selectedClientId || ''}
+                    onChange={(e) => handleSwitchClient(Number(e.target.value))}
+                    className="flex-1 min-w-0 text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-white text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  >
+                    {clients.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                  <button
+                    onClick={() => setIsAddingClient((v) => !v)}
+                    title="Add a client"
+                    aria-label="Add a client"
+                    className="shrink-0 w-7 h-7 flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14" /><path d="M5 12h14" /></svg>
+                  </button>
+                </div>
+                {isAddingClient && (
+                  <div className="flex items-center gap-1.5 mt-1.5 px-2">
+                    <input
+                      autoFocus
+                      value={newClientName}
+                      onChange={(e) => setNewClientName(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') handleCreateClient(); }}
+                      placeholder="Client name"
+                      className="flex-1 min-w-0 text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-white text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    />
+                    <button
+                      onClick={handleCreateClient}
+                      className="shrink-0 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg px-2.5 py-1.5"
+                    >
+                      Add
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Footer User Auth */}
             <div className="p-3 border-t border-slate-100">
               {!authReady ? (
@@ -609,15 +804,28 @@ function App() {
                       <p className="text-[10px] text-slate-500 truncate">{user.email}</p>
                     </div>
                   </div>
-                  <button
-                    onClick={() => { handleSignOut(); setIsMobileDrawerOpen(false); }}
-                    className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg transition"
-                    title="Sign Out"
-                  >
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-                    </svg>
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {me?.role === 'owner' && (
+                      <button
+                        onClick={() => { setIsInviteModalOpen(true); setIsMobileDrawerOpen(false); }}
+                        className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg transition"
+                        title="Invite teammate"
+                      >
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+                        </svg>
+                      </button>
+                    )}
+                    <button
+                      onClick={() => { handleSignOut(); setIsMobileDrawerOpen(false); }}
+                      className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg transition"
+                      title="Sign Out"
+                    >
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                      </svg>
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <button
@@ -642,6 +850,9 @@ function App() {
           setAuthError(null);
         }}
       />
+
+      {/* Invite Teammate Modal */}
+      <InviteModal isOpen={isInviteModalOpen} onClose={() => setIsInviteModalOpen(false)} />
     </div>
   );
 }

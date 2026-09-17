@@ -128,25 +128,33 @@ def _heuristic_plan(executor, question: str) -> AnalysisPlan:
     return AnalysisPlan(analysis="total", measure=measure, aggregation=aggregation)
 
 
+PLANNER_ATTEMPTS = 2
+
+
 def generate_plan(executor, question: str) -> tuple[AnalysisPlan, bool]:
     """Returns (plan, used_fallback). `used_fallback` is True when the LLM
     planner failed and a keyword heuristic was used instead — callers should
     surface this to the user rather than presenting the result as if the
     model understood the specific question asked."""
     profile = _profile_dataset(executor)
-    try:
-        completion = client.beta.chat.completions.parse(
-            model=PLANNER_MODEL,
-            messages=[
-                {"role": "system", "content": _system_prompt(executor, profile)},
-                {"role": "user", "content": question},
-            ],
-            response_format=AnalysisPlan,
-        )
-        plan = completion.choices[0].message.parsed
-        if plan is None:
-            raise ValueError("planner returned no parsed plan")
-        return plan, False
-    except Exception as e:
-        logger.warning("planner LLM failed (%s); using heuristic plan", e)
-        return _heuristic_plan(executor, question), True
+    system_prompt = _system_prompt(executor, profile)
+
+    for attempt in range(1, PLANNER_ATTEMPTS + 1):
+        try:
+            completion = client.beta.chat.completions.parse(
+                model=PLANNER_MODEL,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": question},
+                ],
+                response_format=AnalysisPlan,
+            )
+            plan = completion.choices[0].message.parsed
+            if plan is None:
+                raise ValueError("planner returned no parsed plan")
+            return plan, False
+        except Exception as e:
+            logger.warning("planner LLM attempt %d/%d failed: %s", attempt, PLANNER_ATTEMPTS, e)
+
+    logger.warning("planner LLM exhausted %d attempts; using heuristic plan", PLANNER_ATTEMPTS)
+    return _heuristic_plan(executor, question), True

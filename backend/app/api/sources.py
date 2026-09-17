@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.connectors.factory import SUPPORTED_KINDS, connector_from_params, get_connector
 from app.core.auth import get_current_user
+from app.core.client_scope import get_current_client_id
 from app.core.crypto import encrypt
 from app.db import models
 from app.db.session import get_db
@@ -64,11 +65,15 @@ def _serialize(src: models.DataSource) -> dict:
 
 
 @router.get("")
-def list_sources(db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
-    ensure_sample_source(db, user.org_id)
+def list_sources(
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+    client_id: int = Depends(get_current_client_id),
+):
+    ensure_sample_source(db, user.org_id, client_id)
     sources = (
         db.query(models.DataSource)
-        .filter(models.DataSource.org_id == user.org_id)
+        .filter(models.DataSource.org_id == user.org_id, models.DataSource.client_id == client_id)
         .order_by(models.DataSource.id)
         .all()
     )
@@ -85,13 +90,17 @@ def test_unsaved(req: TestRequest, user: models.User = Depends(get_current_user)
 
 @router.post("")
 def create_source(
-    req: SourceCreate, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)
+    req: SourceCreate,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+    client_id: int = Depends(get_current_client_id),
 ):
     if req.kind not in ("postgres", "postgresql", "mysql"):
         raise HTTPException(status_code=400, detail="kind must be 'postgres' or 'mysql'")
 
     src = models.DataSource(
         org_id=user.org_id,
+        client_id=client_id,
         name=req.name.strip() or f"{req.kind} source",
         kind=req.kind,
         config_json=_config_dict(req.config),
@@ -115,9 +124,12 @@ def create_source(
 
 @router.post("/{source_id}/test")
 def test_saved(
-    source_id: int, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)
+    source_id: int,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+    client_id: int = Depends(get_current_client_id),
 ):
-    src = _owned_source(db, user, source_id)
+    src = _owned_source(db, user, client_id, source_id)
     result = get_connector(src).test_connection()
     src.status = "connected" if result.ok else "error"
     src.status_detail = result.message
@@ -128,9 +140,12 @@ def test_saved(
 
 @router.get("/{source_id}/tables")
 def list_source_tables(
-    source_id: int, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)
+    source_id: int,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+    client_id: int = Depends(get_current_client_id),
 ):
-    src = _owned_source(db, user, source_id)
+    src = _owned_source(db, user, client_id, source_id)
     try:
         tables = get_connector(src).list_tables()
     except Exception as e:
@@ -144,9 +159,12 @@ def list_source_tables(
 
 @router.delete("/{source_id}")
 def delete_source(
-    source_id: int, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)
+    source_id: int,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+    client_id: int = Depends(get_current_client_id),
 ):
-    src = _owned_source(db, user, source_id)
+    src = _owned_source(db, user, client_id, source_id)
     if src.kind == "sample":
         raise HTTPException(status_code=400, detail="The built-in sample source cannot be deleted.")
     db.delete(src)
@@ -154,10 +172,14 @@ def delete_source(
     return {"success": True, "message": f"Source '{src.name}' removed."}
 
 
-def _owned_source(db: Session, user: models.User, source_id: int) -> models.DataSource:
+def _owned_source(db: Session, user: models.User, client_id: int, source_id: int) -> models.DataSource:
     src = (
         db.query(models.DataSource)
-        .filter(models.DataSource.id == source_id, models.DataSource.org_id == user.org_id)
+        .filter(
+            models.DataSource.id == source_id,
+            models.DataSource.org_id == user.org_id,
+            models.DataSource.client_id == client_id,
+        )
         .first()
     )
     if src is None:

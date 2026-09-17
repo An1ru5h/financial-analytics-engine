@@ -61,6 +61,25 @@ class Organization(Base):
 
     users = relationship("User", back_populates="organization")
     data_sources = relationship("DataSource", back_populates="organization")
+    clients = relationship("Client", back_populates="organization")
+
+
+class Client(Base):
+    """A firm's end client — the tenancy boundary below Organization.
+
+    One Organization (the firm) holds many Clients; DataSource/Dataset/
+    SavedAnalysis/ChatMessageRow are scoped to a Client so one firm login
+    can serve several clients' books in isolation from each other.
+    """
+
+    __tablename__ = "clients"
+
+    id = Column(Integer, primary_key=True, index=True)
+    org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    organization = relationship("Organization", back_populates="clients")
 
 
 class User(Base):
@@ -75,6 +94,22 @@ class User(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
     organization = relationship("Organization", back_populates="users")
+
+
+class OrganizationInvite(Base):
+    """A pending invitation for a second seat to join an existing Organization."""
+
+    __tablename__ = "organization_invites"
+
+    id = Column(Integer, primary_key=True, index=True)
+    org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    email = Column(String, index=True, nullable=False)
+    token = Column(String, unique=True, index=True, nullable=False)
+    role = Column(String, default="member")
+    invited_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    accepted_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
 
 
 class EmailOtp(Base):
@@ -101,6 +136,7 @@ class DataSource(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    client_id = Column(Integer, ForeignKey("clients.id"), nullable=False, index=True)
     name = Column(String, nullable=False)
     # postgres | mysql | sample | file
     kind = Column(String, nullable=False)
@@ -122,6 +158,7 @@ class Dataset(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    client_id = Column(Integer, ForeignKey("clients.id"), nullable=False, index=True)
     data_source_id = Column(Integer, ForeignKey("data_sources.id"), nullable=False, index=True)
     physical_name = Column(String, nullable=False)  # table / view / file identifier
     display_name = Column(String, nullable=False)
@@ -154,6 +191,7 @@ class SavedAnalysis(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    client_id = Column(Integer, ForeignKey("clients.id"), nullable=False, index=True)
     user_id = Column(Integer, ForeignKey("users.id"))
     dataset_id = Column(Integer, ForeignKey("datasets.id"))
     question = Column(Text, nullable=False)
@@ -166,6 +204,7 @@ class ChatMessageRow(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    client_id = Column(Integer, ForeignKey("clients.id"), nullable=False, index=True)
     user_id = Column(Integer, ForeignKey("users.id"))
     session_id = Column(String, index=True, default="default")
     role = Column(String, nullable=False)  # user | assistant

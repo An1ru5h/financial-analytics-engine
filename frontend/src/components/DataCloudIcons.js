@@ -5,57 +5,43 @@ import React from 'react';
  */
 
 export const DataCloudIcon = ({ className = "w-5 h-5", size = 20 }) => (
-  <svg 
-    width={size} 
-    height={size} 
-    viewBox="0 0 32 32" 
-    fill="none" 
+  <svg
+    width={size}
+    height={(size * 61) / 86}
+    viewBox="0 0 86 61"
+    fill="none"
     xmlns="http://www.w3.org/2000/svg"
     className={className}
   >
     <defs>
-      <linearGradient id="cloudGrad" x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse">
+      <linearGradient id="dataCloudGrad" x1="2" y1="2" x2="84" y2="59" gradientUnits="userSpaceOnUse">
         <stop offset="0%" stopColor="#38BDF8" />
         <stop offset="50%" stopColor="#2563EB" />
         <stop offset="100%" stopColor="#1D4ED8" />
       </linearGradient>
-      <linearGradient id="diskGrad" x1="10" y1="16" x2="22" y2="26" gradientUnits="userSpaceOnUse">
+      <linearGradient id="dataCloudDiskGrad" x1="57" y1="31" x2="75" y2="53" gradientUnits="userSpaceOnUse">
         <stop offset="0%" stopColor="#67E8F9" />
         <stop offset="100%" stopColor="#3B82F6" />
       </linearGradient>
-      <filter id="cloudGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <filter id="dataCloudGlow" x="-20%" y="-20%" width="140%" height="140%">
         <feDropShadow dx="0" dy="1" stdDeviation="1.5" floodColor="#2563EB" floodOpacity="0.3" />
       </filter>
     </defs>
-    
-    {/* Cloud Body with subtle elevation shadow */}
-    <path 
-      d="M9.5 24C6.46 24 4 21.54 4 18.5C4 15.65 6.16 13.31 8.95 13.04C9.8 8.98 13.38 6 17.65 6C22.25 6 26.02 9.47 26.44 14.03C27.91 14.83 29 16.39 29 18.2C29 20.85 26.85 23 24.2 23L23 23" 
-      stroke="url(#cloudGrad)" 
-      strokeWidth="2.2" 
-      strokeLinecap="round" 
+
+    {/* Data cylinder / stack */}
+    <path d="M66.0586 37.5997C71.0615 37.5997 75.1172 36.1223 75.1172 34.2998C75.1172 32.4774 71.0615 31 66.0586 31C61.0557 31 57 32.4774 57 34.2998C57 36.1223 61.0557 37.5997 66.0586 37.5997Z" stroke="url(#dataCloudDiskGrad)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M57 34.3008V49.7C57 50.5752 57.9544 51.4145 59.6532 52.0333C61.352 52.6522 63.6561 52.9998 66.0586 52.9998C68.4611 52.9998 70.7652 52.6522 72.464 52.0333C74.1628 51.4145 75.1172 50.5752 75.1172 49.7V34.3008" stroke="url(#dataCloudDiskGrad)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M57 42C57 42.8752 57.9544 43.7145 59.6532 44.3333C61.352 44.9522 63.6561 45.2998 66.0586 45.2998C68.4611 45.2998 70.7652 44.9522 72.464 44.3333C74.1628 43.7145 75.1172 42.8752 75.1172 42" stroke="url(#dataCloudDiskGrad)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+
+    {/* Cloud body */}
+    <path
+      d="M65.5483 59H30.6952C25.3724 58.9986 20.1548 57.5276 15.6255 54.7513C11.0961 51.975 7.43351 48.0029 5.04689 43.2786C2.66028 38.5544 1.64368 33.2643 2.11071 27.9994C2.57773 22.7345 4.50998 17.7023 7.69153 13.4651C10.8731 9.22783 15.1786 5.95252 20.1269 4.00513C25.0753 2.05774 30.4715 1.51499 35.7126 2.43754C40.9538 3.36008 45.8333 5.71158 49.8059 9.22925C53.7786 12.7469 56.6879 17.2922 58.2087 22.3571H65.5483C70.442 22.3571 75.1353 24.2874 78.5956 27.7234C82.056 31.1593 84 35.8194 84 40.6786C84 45.5377 82.056 50.1978 78.5956 53.6338C75.1353 57.0697 70.442 59 65.5483 59Z"
+      stroke="url(#dataCloudGrad)"
+      strokeWidth="4"
+      strokeLinecap="round"
       strokeLinejoin="round"
-      filter="url(#cloudGlow)"
+      filter="url(#dataCloudGlow)"
     />
-
-    {/* Integrated Central Data Cylinder / Stack */}
-    <ellipse cx="16" cy="15.5" rx="5" ry="1.8" fill="url(#diskGrad)" />
-    <path 
-      d="M11 15.5V19C11 19.99 13.24 20.8 16 20.8C18.76 20.8 21 19.99 21 19V15.5" 
-      stroke="#38BDF8" 
-      strokeWidth="1.6" 
-      strokeLinecap="round" 
-    />
-    <path 
-      d="M11 19V22.5C11 23.49 13.24 24.3 16 24.3C18.76 24.3 21 23.49 21 22.5V19" 
-      stroke="#2563EB" 
-      strokeWidth="1.6" 
-      strokeLinecap="round" 
-    />
-
-    {/* Floating Data Packet Nodes */}
-    <circle cx="24.5" cy="10.5" r="1.5" fill="#38BDF8" />
-    <circle cx="8" cy="19.5" r="1.2" fill="#60A5FA" />
   </svg>
 );
 

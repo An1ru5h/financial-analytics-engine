@@ -75,10 +75,15 @@ def load_tabular(
         new_cols.append(s)
     df.columns = new_cols
 
-    # Best-effort date parsing for object columns that look like dates.
+    # Best-effort date parsing for text columns that look like dates. Checked
+    # via is_string_dtype rather than `dtype == object`: pandas 3.x reads CSV
+    # text columns into its new default string dtype (not numpy `object`), so
+    # the old equality check silently matched nothing and skipped detection
+    # entirely under pandas 3.x (though a plain `object` column, e.g. from
+    # pd.read_excel, still satisfies is_string_dtype too).
     date_cols = set()
     for col in df.columns:
-        if df[col].dtype == object:
+        if pd.api.types.is_string_dtype(df[col]):
             parsed, rate = _best_date_parse(df[col])
             if rate > 0.8:
                 df[col] = parsed.dt.date

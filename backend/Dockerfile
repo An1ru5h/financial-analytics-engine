@@ -21,5 +21,5 @@ COPY . .
 # Expose container port
 EXPOSE 8080
 
-# Start Uvicorn web server
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}"]
+# Run pending migrations, then start Uvicorn
+CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}"]

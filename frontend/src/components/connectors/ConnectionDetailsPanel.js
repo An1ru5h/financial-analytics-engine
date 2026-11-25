@@ -240,6 +240,14 @@ export default function ConnectionDetailsPanel({
             <Row label="Password">{connection.has_credentials ? 'Stored, encrypted' : 'None'}</Row>
           </>
         );
+      case 'xero':
+        return (
+          <>
+            <Row label="Organisation">{connection.tenant_name || '—'}</Row>
+            <Row label="Currency">{connection.currency || '—'}</Row>
+            <Row label="Access tokens">{connection.has_credentials ? 'Stored, encrypted' : 'Missing'}</Row>
+          </>
+        );
       case 'quickbooks':
         return (
           <>

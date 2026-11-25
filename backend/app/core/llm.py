@@ -8,6 +8,9 @@ LLM_PROVIDER picks where prompts go:
                      gateway. LLM_BASE_URL points at it.
   azure_openai       Azure OpenAI in the customer's tenant. LLM_BASE_URL is the
                      resource endpoint; model names are deployment names.
+  bedrock            Amazon Bedrock in LLM_REGION, through its OpenAI-compatible
+                     endpoint with a Bedrock API key (LLM_API_KEY). Model names
+                     are Bedrock model ids.
   disabled           No model at all. Every caller already falls back: close
                      explanations are written by code, chat answers say the
                      AI is off.
@@ -65,6 +68,10 @@ def build_client():
             endpoint = egress.check(settings.LLM_BASE_URL, "AI model")
             return AzureOpenAI(azure_endpoint=endpoint, api_key=_api_key() or "not-set",
                                api_version=settings.AZURE_OPENAI_API_VERSION, timeout=timeout, max_retries=retries)
+        if provider == "bedrock":
+            from app.core.config import bedrock_base_url
+            base = egress.check(bedrock_base_url(settings), "AI model")
+            return OpenAI(base_url=base, api_key=_api_key() or "not-set", timeout=timeout, max_retries=retries)
         if provider == "openai_compatible":
             base = egress.check(settings.LLM_BASE_URL, "AI model")
             # Local servers (Ollama, vLLM) often take no key; the SDK still needs a value.
@@ -82,12 +89,15 @@ def is_configured() -> bool:
         return False
     if settings.LLM_PROVIDER == "openrouter":
         return bool(_api_key())
+    if settings.LLM_PROVIDER == "bedrock":
+        return bool(settings.LLM_REGION and _api_key())
     return bool(settings.LLM_BASE_URL)
 
 
 def describe() -> dict:
     """What the health endpoint reports: never the key."""
-    return {"provider": settings.LLM_PROVIDER, "configured": is_configured(),
+    return {"provider": settings.LLM_PROVIDER, "configured": is_configured(), "region": settings.LLM_REGION or None,
+            "data_regions": settings.DATA_REGIONS,
             "planner_model": settings.LLM_PLANNER_MODEL, "explainer_model": settings.LLM_EXPLAINER_MODEL}
 
 

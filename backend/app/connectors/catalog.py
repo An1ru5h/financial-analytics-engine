@@ -102,6 +102,10 @@ class ConnectorSpec:
             settings.QBO_CLIENT_ID and settings.QBO_CLIENT_SECRET and settings.QBO_REDIRECT_URI
         ):
             return False, "QuickBooks isn't configured on this Sidwell server yet. Ask your administrator to set the QBO_* settings."
+        if self.id == "xero" and not (
+            settings.XERO_CLIENT_ID and settings.XERO_CLIENT_SECRET and settings.XERO_REDIRECT_URI
+        ):
+            return False, "Xero isn't configured on this Sidwell server yet. Ask your administrator to set the XERO_* settings."
         return True, None
 
     def as_dict(self) -> dict:
@@ -254,10 +258,18 @@ CATALOG: Tuple[ConnectorSpec, ...] = (
         id="xero",
         name="Xero",
         category="accounting",
-        description="Chart of accounts, invoices and bank transactions from Xero.",
-        auth_type=NONE,
-        status="planned",
-        planned_note="Needs a Xero OAuth2 app registration and a connector for its Accounting API.",
+        description="Chart of accounts, trial balance and journals from Xero, for the close and consolidation.",
+        auth_type=OAUTH2,
+        kinds=("xero",),
+        permissions=(
+            "Read your chart of accounts and organisation details",
+            "Read the trial balance report",
+            "Read journals, one row per line",
+            "Read-only: Sidwell cannot create, edit or delete anything in Xero",
+        ),
+        capabilities=(CAP_TEST, CAP_TABLES),
+        provides=_DATA_PROVIDES + ("analysis.trial_balance_check",),
+        security_note="You sign in on Xero's own page; Sidwell never sees your Xero password. Tokens are encrypted at rest.",
     ),
     ConnectorSpec(
         id="netsuite",

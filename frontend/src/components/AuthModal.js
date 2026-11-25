@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { signInWithGoogle, signInWithEmail, signUpWithEmail } from '../firebase';
+import { loadAuthConfig } from '../auth/oidc';
 import SidwellLogo from './SidwellLogo';
 
 export default function AuthModal({ isOpen, onClose, onAuthSuccess, initialError = null }) {
@@ -10,6 +11,13 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, initialError
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const emailInputRef = useRef(null);
+  // A firm deployment signs in through its own identity provider: one button, no passwords.
+  const [sso, setSso] = useState(null);
+  useEffect(() => {
+    let live = true;
+    loadAuthConfig().then((c) => { if (live) setSso(c.provider === 'oidc' ? c : null); });
+    return () => { live = false; };
+  }, []);
 
   // Surface an error handed to us from outside (e.g. an expired sign-in link)
   // as soon as it arrives, even if the modal is already open.
@@ -70,6 +78,23 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, initialError
       onClose();
     }
   };
+
+  if (sso) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60" onClick={onClose}>
+        <div className="w-full max-w-sm bg-white rounded-2xl shadow-xl p-6 space-y-4" onClick={(e) => e.stopPropagation()}
+          role="dialog" aria-modal="true" aria-label="Sign in">
+          <div className="flex justify-center"><SidwellLogo /></div>
+          <p className="text-sm text-slate-600 text-center">Sign in with the account your organisation gave you.</p>
+          {error && <div className="text-sm text-rose-700 bg-rose-50 rounded-lg px-3 py-2">{error}</div>}
+          <button type="button" onClick={handleGoogleSignIn} disabled={loading}
+            className="w-full text-sm font-semibold px-4 py-2.5 rounded-xl bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50">
+            {loading ? 'Opening sign-in…' : (sso.label || 'Sign in with your company account')}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

@@ -2,12 +2,15 @@
 answer computed from the consolidation itself, and a scorer.
 
     python -m app.consolidation.evals                 # reference answerer (checks the harness)
+    python -m app.consolidation.evals --ask           # score Ask Sidwell in-process (--no-ai: facts only)
     python -m app.consolidation.evals --url URL --token TOKEN   # score Ask Sidwell over HTTP
 
 Questions are generated from a run result, so they stay correct whenever the
 demo data or the engine changes. Scoring:
-- number questions pass when the answer contains a number within 0.5% (or 1.00)
-  of the expected value, sign ignored;
+- number questions pass when the answer contains a figure within 0.5% (or 1.00)
+  of the expected value, sign ignored, and no more than MAX_FIGURES figures in
+  all -- a dump of every number isn't an answer. Citations like [3], entity
+  codes like IN01, dates and account codes before a name don't count;
 - cause questions pass when the answer names the right cause.
 """
 from __future__ import annotations
@@ -36,6 +39,11 @@ def build_questions(run: dict) -> List[dict]:
         qs.append({"id": f"q{len(qs) + 1:02d}", "category": category, "kind": "number", "question": q,
                    "expected": round(value, 2)})
 
+    s = run["summary"]
+    num("summary", f"How many intercompany breaks are there in {month}?", s["ic_breaks"])
+    num("summary", f"What is the total of all intercompany breaks in {month} in {cur}?", s["ic_break_total"])
+    num("summary", f"What is the group's total translation reserve movement for {month} in {cur}?", s["cta_total"])
+    num("summary", f"How many entities were consolidated for {month}?", s["entities"])
     tb = {r["code"]: r for r in run["consolidated_tb"]["rows"]}
     for t in run["translations"]:
         cash = sum(l["translated"] for l in t["lines"] if l["code"] == "1000")
@@ -56,20 +64,17 @@ def build_questions(run: dict) -> List[dict]:
         num("intercompany", f"What is the intercompany difference for {m['pair']} in {month}?", m["difference"])
         qs.append({"id": f"q{len(qs) + 1:02d}", "category": "intercompany", "kind": "cause",
                    "question": f"Why does {m['pair']} not agree in {month}, or does it?", "expected": m["cause"]})
-    s = run["summary"]
-    num("summary", f"How many intercompany breaks are there in {month}?", s["ic_breaks"])
-    num("summary", f"What is the total of all intercompany breaks in {month} in {cur}?", s["ic_break_total"])
-    num("summary", f"What is the group's total translation reserve movement for {month} in {cur}?", s["cta_total"])
-    num("summary", f"How many entities were consolidated for {month}?", s["entities"])
     return qs[:50]
 
 
+MAX_FIGURES = 4
+_NOT_FIGURES = re.compile(r"\[\d+\]|\b[A-Z]{2}\d{2}\b|\b\d{4}-\d{2}(?:-\d{2})?\b|\b\d{4}(?= [A-Z][a-z])|\bq\d+\b")
 _NUM = re.compile(r"[−-]?\(?\d[\d,]*(?:\.\d+)?\)?")
 
 
 def _numbers(text: str) -> List[float]:
     out = []
-    for m in _NUM.findall(text or ""):
+    for m in _NUM.findall(_NOT_FIGURES.sub(" ", text or "")):
         neg = m.startswith(("-", "−", "("))
         try:
             v = float(m.strip("()−-").replace(",", ""))
@@ -82,7 +87,10 @@ def _numbers(text: str) -> List[float]:
 def score_one(q: dict, answer: str) -> bool:
     if q["kind"] == "number":
         exp = abs(q["expected"])
-        return any(abs(abs(n) - exp) <= max(1.0 if exp >= 100 else 0.0005, 0.005 * exp) for n in _numbers(answer))
+        nums = _numbers(answer)
+        if len({round(abs(n), 2) for n in nums}) > MAX_FIGURES:
+            return False
+        return any(abs(abs(n) - exp) <= max(1.0 if exp >= 100 else 0.0005, 0.005 * exp) for n in nums)
     text = (answer or "").lower()
     return any(w in text for w in CAUSE_WORDS.get(q["expected"], ()))
 
@@ -127,8 +135,17 @@ def http_answerer(url: str, token: str, dataset_id: Optional[int] = None) -> Cal
                                      headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
         with urllib.request.urlopen(req, timeout=120) as r:
             data = json.loads(r.read())
-        return data.get("response") or data.get("content") or json.dumps(data)
+        return data.get("text") or data.get("response") or json.dumps(data)
     return answer
+
+
+def ask_answerer(run: dict, use_ai: bool = True) -> Callable[[str], str]:
+    """Ask Sidwell's consolidation answers, in-process: the configured AI model,
+    or the facts fallback when it's off (use_ai=False forces the fallback)."""
+    from app.consolidation import ask
+    from app.core import llm
+    call = ask.default_llm_call if (use_ai and llm.is_configured()) else None
+    return lambda q: ask.answer(q, run, None, call)["text"]
 
 
 def _demo_run() -> dict:
@@ -166,11 +183,18 @@ def main(argv=None) -> int:
     p.add_argument("--url", help="Sidwell API base URL to score Ask Sidwell")
     p.add_argument("--token", help="Bearer token for --url")
     p.add_argument("--dataset-id", type=int)
+    p.add_argument("--ask", action="store_true", help="score Ask Sidwell in-process (AI model if configured)")
+    p.add_argument("--no-ai", action="store_true", help="with --ask: score the facts fallback only")
     p.add_argument("--out", help="write full results JSON here")
     a = p.parse_args(argv)
     run = _demo_run()
     qs = build_questions(run)
-    answerer = http_answerer(a.url, a.token, a.dataset_id) if a.url else reference_answerer(qs)
+    if a.url:
+        answerer = http_answerer(a.url, a.token, a.dataset_id)
+    elif a.ask:
+        answerer = ask_answerer(run, use_ai=not a.no_ai)
+    else:
+        answerer = reference_answerer(qs)
     res = score(qs, answerer)
     print(f"Score: {res['passed']}/{res['total']} ({res['score']:.0%})")
     for cat, c in res["by_category"].items():

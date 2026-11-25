@@ -620,6 +620,8 @@ class GroupEntity(Base):
     ownership_pct = Column(Float, nullable=False, default=100.0)
     method = Column(String, nullable=False, default="full")  # full | equity | excluded
     data_source_id = Column(Integer, ForeignKey("data_sources.id"), index=True)
+    # The parent's cost of investment in this entity, in the presentation currency.
+    investment_cost = Column(Float)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     group = relationship("ConsolidationGroup", back_populates="entities")
@@ -642,9 +644,29 @@ class GroupAccount(Base):
     # historical for equity.
     fx_method = Column(String)  # closing | average | historical
     is_intercompany = Column(Boolean, nullable=False, default=False)
+    # What the consolidation does with it: investment | share_capital. Blank
+    # means the name decides ("Investment in subsidiaries", "Share capital").
+    role = Column(String)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     group = relationship("ConsolidationGroup", back_populates="accounts")
+
+
+class EntityAccess(Base):
+    """Which entities a user may see in consolidation. A user with no rows sees
+    every entity (a CFO or group controller); a user with rows sees only those
+    (an India controller sees IN01). In SSO deployments the rows are synced
+    from directory groups at each sign-in."""
+
+    __tablename__ = "entity_access"
+    __table_args__ = (UniqueConstraint("user_id", "entity_code", name="uq_entity_access"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    entity_code = Column(String, nullable=False)  # matches GroupEntity.code in any group of the org
+    source = Column(String, nullable=False, default="manual")  # manual | sso
+    created_at = Column(DateTime, default=datetime.utcnow)
 
 
 class AccountMapping(Base):

@@ -70,6 +70,13 @@ class Settings:
         "LLM_EXPLAINER_MODEL", os.getenv("SIDWELL_EXPLAINER_MODEL", "openai/gpt-4o-mini"))
     LLM_TIMEOUT_SECONDS: float = float(os.getenv("LLM_TIMEOUT_SECONDS", "30"))
     AZURE_OPENAI_API_VERSION: str = os.getenv("AZURE_OPENAI_API_VERSION", "2024-10-21")
+    # Where the model runs (e.g. ap-southeast-2, australiaeast, centralindia, me-central-1) and the
+    # regions the customer's data may be processed in. In private mode, when DATA_REGIONS is set the
+    # model's region must be one of them: prompts never leave the region the data lives in.
+    LLM_REGION: str = os.getenv("LLM_REGION", "").strip().lower()
+    DATA_REGIONS: List[str] = [r.lower() for r in _list("DATA_REGIONS")]
+    # Ask the AI model to place accounts the mapping rules can't (names and types only, never balances).
+    CONSOLIDATION_AI_MAPPING: bool = _flag("CONSOLIDATION_AI_MAPPING", True)
 
     # --- Running in a customer's environment ---------------------------------
     # Hosts outbound HTTP may reach when DEPLOYMENT_MODE=private (app/core/egress.py).
@@ -88,6 +95,20 @@ class Settings:
     # When true, endpoints that require auth will accept unauthenticated requests
     # and fall back to a shared "local" org. Intended for local development only.
     AUTH_OPTIONAL: bool = os.getenv("AUTH_OPTIONAL", "true").lower() == "true"
+
+    # --- Sign-in --------------------------------------------------------------
+    # firebase: Sidwell's hosted sign-in. oidc: the firm's own identity provider
+    # (Entra ID, Okta ...) over OpenID Connect; see app/core/oidc.py.
+    AUTH_PROVIDER: str = os.getenv("AUTH_PROVIDER", "firebase").strip().lower()
+    OIDC_ISSUER: str = os.getenv("OIDC_ISSUER", "").strip()
+    OIDC_CLIENT_ID: str = os.getenv("OIDC_CLIENT_ID", "").strip()
+    OIDC_JWKS_URL: str = os.getenv("OIDC_JWKS_URL", "").strip()  # blank: from the issuer's discovery document
+    OIDC_SCOPES: str = os.getenv("OIDC_SCOPES", "openid profile email")
+    OIDC_LABEL: str = os.getenv("OIDC_LABEL", "Sign in with your company account")
+    OIDC_GROUPS_CLAIM: str = os.getenv("OIDC_GROUPS_CLAIM", "groups")  # Entra app roles: "roles"
+    OIDC_ADMIN_GROUPS: List[str] = _list("OIDC_ADMIN_GROUPS")
+    OIDC_ENTITY_GROUP_PREFIX: str = os.getenv("OIDC_ENTITY_GROUP_PREFIX", "sidwell-entity-")
+    OIDC_ORG_NAME: str = os.getenv("OIDC_ORG_NAME", "Sidwell")
 
     # --- Email sign-in codes (OTP) -----------------------------------------
     # Resend API key (https://resend.com). Without it, codes are logged rather
@@ -114,6 +135,15 @@ class Settings:
     # point at GET /api/sources/quickbooks/callback on this backend.
     QBO_REDIRECT_URI: str = os.getenv("QBO_REDIRECT_URI", "")
     QBO_ENVIRONMENT: str = os.getenv("QBO_ENVIRONMENT", "sandbox")  # sandbox | production
+
+    # --- Xero (OAuth2 app from https://developer.xero.com/app/manage) ---------
+    # XERO_REDIRECT_URI must point at GET /api/sources/xero/callback on this backend.
+    XERO_CLIENT_ID: str = os.getenv("XERO_CLIENT_ID", "")
+    XERO_CLIENT_SECRET: str = secret("XERO_CLIENT_SECRET", "")
+    XERO_REDIRECT_URI: str = os.getenv("XERO_REDIRECT_URI", "")
+    # Apps created after Xero's granular-scope change may need e.g.
+    # accounting.reports.trialbalance.read instead of accounting.reports.read.
+    XERO_SCOPES: str = os.getenv("XERO_SCOPES", "")
 
     # --- Operational limits -------------------------------------------------
     # Per-user request cap on the LLM-backed chat endpoints (sliding 60s window).
@@ -144,7 +174,18 @@ class Settings:
         return self.DEPLOYMENT_MODE == "private"
 
 
-LLM_PROVIDERS = ("openrouter", "openai_compatible", "azure_openai", "disabled")
+LLM_PROVIDERS = ("openrouter", "openai_compatible", "azure_openai", "bedrock", "disabled")
+
+
+def bedrock_base_url(s: "Settings") -> str:
+    """Amazon Bedrock's OpenAI-compatible endpoint in the configured region."""
+    return s.LLM_BASE_URL or f"https://bedrock-runtime.{s.LLM_REGION}.amazonaws.com/openai/v1"
+
+
+def llm_endpoint(s: "Settings") -> Optional[str]:
+    if s.LLM_PROVIDER == "bedrock":
+        return bedrock_base_url(s) if (s.LLM_BASE_URL or s.LLM_REGION) else None
+    return s.LLM_BASE_URL or None
 
 
 def _host(url: str) -> Optional[str]:
@@ -166,6 +207,12 @@ def check_settings(s: "Settings") -> List[str]:
         problems.append(f"LLM_PROVIDER must be one of {', '.join(LLM_PROVIDERS)}, not {s.LLM_PROVIDER!r}.")
     if s.LLM_PROVIDER in ("openai_compatible", "azure_openai") and not s.LLM_BASE_URL:
         problems.append(f"LLM_PROVIDER={s.LLM_PROVIDER} needs LLM_BASE_URL.")
+    if s.LLM_PROVIDER == "bedrock" and not s.LLM_REGION:
+        problems.append("LLM_PROVIDER=bedrock needs LLM_REGION (the AWS region the model runs in).")
+    if s.AUTH_PROVIDER not in ("firebase", "oidc"):
+        problems.append(f"AUTH_PROVIDER must be firebase or oidc, not {s.AUTH_PROVIDER!r}.")
+    if s.AUTH_PROVIDER == "oidc" and not (s.OIDC_ISSUER and s.OIDC_CLIENT_ID):
+        problems.append("AUTH_PROVIDER=oidc needs OIDC_ISSUER and OIDC_CLIENT_ID.")
     if s.LOG_FORMAT not in ("text", "json"):
         problems.append(f"LOG_FORMAT must be text or json, not {s.LOG_FORMAT!r}.")
     if strict:
@@ -179,10 +226,22 @@ def check_settings(s: "Settings") -> List[str]:
         if s.LLM_PROVIDER == "openrouter":
             problems.append("LLM_PROVIDER=openrouter sends prompts to a public service. Use openai_compatible, "
                             "azure_openai or disabled.")
-        llm_host = _host(s.LLM_BASE_URL) if s.LLM_BASE_URL else None
-        if s.LLM_PROVIDER in ("openai_compatible", "azure_openai") and llm_host and llm_host not in s.EGRESS_ALLOWLIST \
+        endpoint = llm_endpoint(s)
+        llm_host = _host(endpoint) if endpoint else None
+        if s.DATA_REGIONS and s.LLM_PROVIDER != "disabled":
+            if not s.LLM_REGION:
+                problems.append("DATA_REGIONS is set, so LLM_REGION must say where the AI model runs.")
+            elif s.LLM_REGION not in s.DATA_REGIONS:
+                problems.append(f"The AI model runs in {s.LLM_REGION}, outside DATA_REGIONS "
+                                f"({', '.join(s.DATA_REGIONS)}): prompts would leave the data's region.")
+        if s.LLM_PROVIDER in ("openai_compatible", "azure_openai", "bedrock") and llm_host and llm_host not in s.EGRESS_ALLOWLIST \
                 and not _is_internal(llm_host):
             problems.append(f"The AI endpoint {llm_host} isn't in EGRESS_ALLOWLIST.")
+        if s.AUTH_PROVIDER != "oidc":
+            problems.append("AUTH_PROVIDER must be oidc: Firebase sign-in depends on Google's servers. "
+                            "Point OIDC_ISSUER at the firm's identity provider.")
+        elif _host(s.OIDC_ISSUER) and _host(s.OIDC_ISSUER) not in s.EGRESS_ALLOWLIST and not _is_internal(_host(s.OIDC_ISSUER)):
+            problems.append(f"The sign-in provider {_host(s.OIDC_ISSUER)} isn't in EGRESS_ALLOWLIST.")
         if s.SEED_SAMPLE_DATA:
             problems.append("SEED_SAMPLE_DATA must be false: a customer install starts without demo data.")
     return problems

@@ -42,18 +42,19 @@ from sqlalchemy.orm import Session
 
 from app.close.evidence import XLSX
 from app.connectors.posting_ledger import TYPES
+from app.consolidation import access as AX
 from app.consolidation import audit
 from app.consolidation import engine as E
 from app.consolidation import evidence as EV
 from app.consolidation import mapping as M
-from app.core.auth import get_current_user
+from app.core.auth import get_current_user, require_owner
 from app.db import models
 from app.db.session import get_db
 from app.workflows import activity
 
 router = APIRouter(prefix="/api/consolidation", tags=["consolidation"])
 
-LEDGER_KINDS = ("quickbooks", "netsuite", "ledger_file")
+LEDGER_KINDS = ("quickbooks", "netsuite", "xero", "ledger_file")
 Currency = Field(..., pattern=r"^[A-Z]{3}$")
 
 
@@ -71,6 +72,7 @@ class EntityBody(BaseModel):
     ownership_pct: float = Field(100.0, gt=0, le=100)
     method: Literal["full", "equity", "excluded"] = "full"
     data_source_id: Optional[int] = None
+    investment_cost: Optional[float] = Field(None, ge=0)
 
 
 class EntityUpdate(BaseModel):
@@ -81,6 +83,7 @@ class EntityUpdate(BaseModel):
     ownership_pct: Optional[float] = Field(None, gt=0, le=100)
     method: Optional[Literal["full", "equity", "excluded"]] = None
     data_source_id: Optional[int] = None
+    investment_cost: Optional[float] = Field(None, ge=0)
 
 
 class GroupAccountBody(BaseModel):
@@ -89,6 +92,7 @@ class GroupAccountBody(BaseModel):
     account_type: str
     fx_method: Optional[Literal["closing", "average", "historical"]] = None
     is_intercompany: bool = False
+    role: Optional[Literal["investment", "share_capital"]] = None
 
 
 class GroupAccountsCreate(BaseModel):
@@ -176,14 +180,15 @@ def _account_type(raw: str) -> str:
 def _entity_json(e: models.GroupEntity) -> dict:
     return {"id": e.id, "code": e.code, "name": e.name, "country": e.country,
             "functional_currency": e.functional_currency, "parent_entity_id": e.parent_entity_id,
-            "ownership_pct": e.ownership_pct, "method": e.method, "data_source_id": e.data_source_id}
+            "ownership_pct": e.ownership_pct, "method": e.method, "data_source_id": e.data_source_id,
+            "investment_cost": e.investment_cost}
 
 
 def _account_json(a: models.GroupAccount) -> dict:
     return {"id": a.id, "code": a.code, "name": a.name, "account_type": a.account_type,
             "account_class": M.account_class(a.account_type),
             "fx_method": a.fx_method or M.default_fx_method(a.account_type),
-            "fx_method_is_default": a.fx_method is None, "is_intercompany": a.is_intercompany}
+            "fx_method_is_default": a.fx_method is None, "is_intercompany": a.is_intercompany, "role": a.role}
 
 
 def _mapping_json(m: models.AccountMapping) -> dict:
@@ -216,6 +221,7 @@ def list_groups(db: Session = Depends(get_db), user: models.User = Depends(get_c
 
 @router.post("/groups")
 def create_group(body: GroupCreate, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
+    AX.require_group_wide(db, user, 'create groups')
     g = models.ConsolidationGroup(org_id=user.org_id, name=body.name,
                                   presentation_currency=body.presentation_currency, created_by_user_id=user.id)
     db.add(g)
@@ -229,7 +235,9 @@ def create_group(body: GroupCreate, db: Session = Depends(get_db), user: models.
 @router.get("/groups/{group_id}")
 def get_group(group_id: int, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     g = _get(db, models.ConsolidationGroup, group_id, user, "Group")
-    entities = sorted(g.entities, key=lambda e: (e.parent_entity_id is not None, e.code))
+    codes = AX.allowed_codes(db, user)
+    entities = sorted((e for e in g.entities if codes is None or e.code in codes),
+                      key=lambda e: (e.parent_entity_id is not None, e.code))
     return {"id": g.id, "name": g.name, "presentation_currency": g.presentation_currency,
             "entities": [{**_entity_json(e), "mapping": _coverage(db, e)} for e in entities],
             "accounts": [_account_json(a) for a in sorted(g.accounts, key=lambda a: a.code)],
@@ -242,6 +250,7 @@ def get_group(group_id: int, db: Session = Depends(get_db), user: models.User = 
 def add_entity(group_id: int, body: EntityBody, db: Session = Depends(get_db),
                user: models.User = Depends(get_current_user)):
     g = _get(db, models.ConsolidationGroup, group_id, user, "Group")
+    AX.require_group_wide(db, user, 'change entities')
     if db.query(models.GroupEntity).filter_by(group_id=g.id, code=body.code).first():
         raise HTTPException(status_code=409, detail=f"This group already has an entity with code {body.code}.")
     _check_source(db, body.data_source_id, user)
@@ -262,6 +271,7 @@ def add_entity(group_id: int, body: EntityBody, db: Session = Depends(get_db),
 def update_entity(entity_id: int, body: EntityUpdate, db: Session = Depends(get_db),
                   user: models.User = Depends(get_current_user)):
     e = _get(db, models.GroupEntity, entity_id, user, "Entity")
+    AX.require_group_wide(db, user, 'change entities')
     changes = body.model_dump(exclude_unset=True)
     if "data_source_id" in changes:
         _check_source(db, changes["data_source_id"], user)
@@ -276,6 +286,7 @@ def update_entity(entity_id: int, body: EntityUpdate, db: Session = Depends(get_
 @router.delete("/entities/{entity_id}")
 def delete_entity(entity_id: int, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     e = _get(db, models.GroupEntity, entity_id, user, "Entity")
+    AX.require_group_wide(db, user, 'remove entities')
     if db.query(models.GroupEntity).filter_by(parent_entity_id=e.id).first():
         raise HTTPException(status_code=400, detail="Move or remove this entity's subsidiaries first.")
     db.query(models.AccountMapping).filter_by(entity_id=e.id).delete()
@@ -290,6 +301,7 @@ def delete_entity(entity_id: int, db: Session = Depends(get_db), user: models.Us
 def add_accounts(group_id: int, body: GroupAccountsCreate, db: Session = Depends(get_db),
                  user: models.User = Depends(get_current_user)):
     g = _get(db, models.ConsolidationGroup, group_id, user, "Group")
+    AX.require_group_wide(db, user, 'change the group chart')
     existing = {a.code for a in g.accounts}
     codes = [a.code for a in body.accounts]
     dupes = sorted({c for c in codes if c in existing or codes.count(c) > 1})
@@ -297,7 +309,7 @@ def add_accounts(group_id: int, body: GroupAccountsCreate, db: Session = Depends
         raise HTTPException(status_code=409, detail=f"Account codes already used: {', '.join(dupes)}")
     rows = [models.GroupAccount(org_id=user.org_id, group_id=g.id, code=a.code, name=a.name,
                                 account_type=_account_type(a.account_type), fx_method=a.fx_method,
-                                is_intercompany=a.is_intercompany) for a in body.accounts]
+                                is_intercompany=a.is_intercompany, role=a.role) for a in body.accounts]
     db.add_all(rows)
     db.commit()
     return [_account_json(a) for a in rows]
@@ -306,6 +318,7 @@ def add_accounts(group_id: int, body: GroupAccountsCreate, db: Session = Depends
 @router.delete("/accounts/{account_id}")
 def delete_account(account_id: int, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     a = _get(db, models.GroupAccount, account_id, user, "Group account")
+    AX.require_group_wide(db, user, 'change the group chart')
     if db.query(models.AccountMapping).filter_by(group_account_id=a.id, status="approved").first():
         raise HTTPException(status_code=400, detail="Approved mappings point at this account. Remap them first.")
     db.query(models.AccountMapping).filter_by(group_account_id=a.id).update(
@@ -346,7 +359,7 @@ def _guess_counterparty(name: str, e: models.GroupEntity) -> Optional[int]:
     return None
 
 
-def apply_suggestions(db: Session, e: models.GroupEntity, user: models.User) -> dict:
+def apply_suggestions(db: Session, e: models.GroupEntity, user: models.User, ai: Optional[M.AiSuggester] = None) -> dict:
     group_accounts = [_account_json(a) for a in e.group.accounts]
     if not group_accounts:
         raise HTTPException(status_code=400, detail="Add accounts to the group chart before mapping.")
@@ -355,7 +368,7 @@ def apply_suggestions(db: Session, e: models.GroupEntity, user: models.User) -> 
     by_source = {str(a["id"]): a for a in source}
     ic_ids = {a["id"] for a in group_accounts if a["is_intercompany"]}
     created = updated = kept = 0
-    for s in M.suggest(source, group_accounts):
+    for s in M.suggest(source, group_accounts, ai=ai):
         a = by_source[s["source_account_id"]]
         m = existing.get(s["source_account_id"])
         if m and (m.status == "approved" or m.suggested_by == "user"):
@@ -385,7 +398,8 @@ def apply_suggestions(db: Session, e: models.GroupEntity, user: models.User) -> 
 @router.post("/entities/{entity_id}/mappings/suggest")
 def suggest_mappings(entity_id: int, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     e = _get(db, models.GroupEntity, entity_id, user, "Entity")
-    out = apply_suggestions(db, e, user)
+    AX.require_entity(db, user, e)
+    out = apply_suggestions(db, e, user, ai=M.default_ai())
     db.commit()
     return {**out, "coverage": _coverage(db, e)}
 
@@ -393,6 +407,7 @@ def suggest_mappings(entity_id: int, db: Session = Depends(get_db), user: models
 @router.get("/entities/{entity_id}/mappings")
 def list_mappings(entity_id: int, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     e = _get(db, models.GroupEntity, entity_id, user, "Entity")
+    AX.require_entity(db, user, e)
     rows = (db.query(models.AccountMapping).filter_by(entity_id=e.id)
             .order_by(models.AccountMapping.source_account_id).all())
     return {"entity": _entity_json(e), "coverage": _coverage(db, e), "mappings": [_mapping_json(m) for m in rows]}
@@ -408,6 +423,7 @@ def update_mapping(mapping_id: int, body: MappingUpdate, db: Session = Depends(g
                    user: models.User = Depends(get_current_user)):
     m = _get(db, models.AccountMapping, mapping_id, user, "Mapping")
     e = db.get(models.GroupEntity, m.entity_id)
+    AX.require_entity(db, user, e)
     changes = body.model_dump(exclude_unset=True)
     if "group_account_id" in changes and changes["group_account_id"] != m.group_account_id:
         gid = changes["group_account_id"]
@@ -463,6 +479,7 @@ def approve_confident(entity_id: int, body: ApproveBulk, db: Session = Depends(g
     """Approve every rule/AI suggestion at or above min_confidence. Hand-picked
     mappings are left for individual review."""
     e = _get(db, models.GroupEntity, entity_id, user, "Entity")
+    AX.require_entity(db, user, e)
     rows = (db.query(models.AccountMapping)
             .filter_by(entity_id=e.id, status="suggested")
             .filter(models.AccountMapping.group_account_id.isnot(None),
@@ -502,6 +519,7 @@ def get_rates(group_id: int, month: str, db: Session = Depends(get_db), user: mo
 def put_rates(group_id: int, month: str, body: RatesPut, db: Session = Depends(get_db),
               user: models.User = Depends(get_current_user)):
     g = _get(db, models.ConsolidationGroup, group_id, user, "Group")
+    AX.require_group_wide(db, user, 'set exchange rates')
     try:
         E.parse_month(month)
     except E.ConsolidationError as exc:
@@ -552,6 +570,7 @@ def _run_json(db: Session, r: models.ConsolidationRun) -> dict:
 def create_run(group_id: int, body: RunCreate, db: Session = Depends(get_db),
                user: models.User = Depends(get_current_user)):
     g = _get(db, models.ConsolidationGroup, group_id, user, "Group")
+    AX.require_group_wide(db, user, 'run the consolidation')
     if not g.entities:
         raise HTTPException(status_code=400, detail="Add entities to the group first.")
     try:
@@ -579,13 +598,15 @@ def list_runs(group_id: int, month: Optional[str] = None, db: Session = Depends(
 
 @router.get("/runs/{run_id}")
 def get_run(run_id: int, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
-    return _run_json(db, _get(db, models.ConsolidationRun, run_id, user, "Run"))
+    return AX.scope_run(_run_json(db, _get(db, models.ConsolidationRun, run_id, user, "Run")),
+                        AX.allowed_codes(db, user))
 
 
 @router.patch("/eliminations/{entry_id}")
 def decide_elimination(entry_id: int, body: Decision, db: Session = Depends(get_db),
                        user: models.User = Depends(get_current_user)):
     en = _get(db, models.EliminationEntry, entry_id, user, "Elimination entry")
+    AX.require_group_wide(db, user, 'decide elimination entries')
     r = db.get(models.ConsolidationRun, en.run_id)
     if r.status not in ("draft", "blocked"):
         raise HTTPException(status_code=409, detail=f"This run is {r.status}; its entries can't change.")
@@ -605,6 +626,7 @@ def decide_elimination(entry_id: int, body: Decision, db: Session = Depends(get_
 @router.post("/runs/{run_id}/approve")
 def approve_run(run_id: int, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     r = _get(db, models.ConsolidationRun, run_id, user, "Run")
+    AX.require_group_wide(db, user, 'approve the consolidation')
     if r.status != "draft":
         raise HTTPException(status_code=409, detail=f"Only a draft run can be approved; this one is {r.status}.")
     state = _run_json(db, r)
@@ -623,6 +645,7 @@ def approve_run(run_id: int, db: Session = Depends(get_db), user: models.User = 
 @router.post("/runs/{run_id}/reopen")
 def reopen_run(run_id: int, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     r = _get(db, models.ConsolidationRun, run_id, user, "Run")
+    AX.require_group_wide(db, user, 'reopen the consolidation')
     if r.status != "approved":
         raise HTTPException(status_code=409, detail="Only an approved run can be reopened.")
     r.status, r.approved_by_user_id, r.approved_at = "draft", None, None
@@ -634,12 +657,15 @@ def reopen_run(run_id: int, db: Session = Depends(get_db), user: models.User = D
 @router.get("/runs/{run_id}/drill/{code}")
 def drill(run_id: int, code: str, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     r = _get(db, models.ConsolidationRun, run_id, user, "Run")
-    return {"code": code, "lines": E.drill(db, r, code)}
+    codes = AX.allowed_codes(db, user)
+    lines = [l for l in E.drill(db, r, code) if codes is None or l["entity"] in codes]
+    return {"code": code, "lines": lines}
 
 
 @router.get("/runs/{run_id}/evidence")
 def evidence(run_id: int, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     r = _get(db, models.ConsolidationRun, run_id, user, "Run")
+    AX.require_group_wide(db, user, 'download the evidence pack')
     g = db.get(models.ConsolidationGroup, r.group_id)
     name = re.sub(r"[^A-Za-z0-9]+", "-", g.name).strip("-").lower()
     return Response(content=EV.build(db, r), media_type=XLSX,
@@ -655,6 +681,42 @@ def verify_audit(db: Session = Depends(get_db), user: models.User = Depends(get_
 def create_demo(db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     """Synthetic AU parent with India, UAE and NZ subsidiaries for October 2026."""
     from app.consolidation import demo
+    AX.require_group_wide(db, user, 'create the demo group')
     g = demo.create(db, user)
     db.commit()
     return {"id": g.id, "name": g.name, "month": demo.MONTH}
+
+
+# --- entity-scoped access (owner only) ---------------------------------------------------------
+
+class AccessPut(BaseModel):
+    entity_codes: List[str] = Field(default_factory=list, max_length=500)
+
+
+def _access_json(db: Session, u: models.User) -> dict:
+    rows = db.query(models.EntityAccess).filter_by(user_id=u.id).order_by(models.EntityAccess.entity_code).all()
+    return {"user_id": u.id, "email": u.email, "name": u.name, "role": u.role,
+            "scope": "group" if not rows else "entities",
+            "entity_codes": [r.entity_code for r in rows], "sources": sorted({r.source for r in rows})}
+
+
+@router.get("/access")
+def list_access(db: Session = Depends(get_db), user: models.User = Depends(require_owner)):
+    users = db.query(models.User).filter_by(org_id=user.org_id).order_by(models.User.id).all()
+    return [_access_json(db, u) for u in users]
+
+
+@router.put("/access/{user_id}")
+def put_access(user_id: int, body: AccessPut, db: Session = Depends(get_db), user: models.User = Depends(require_owner)):
+    """Limit a user to these entity codes; an empty list gives group-wide access.
+    Rows synced from SSO groups are left alone: change the directory group instead."""
+    target = _get(db, models.User, user_id, user, "User")
+    if target.id == user.id and body.entity_codes:
+        raise HTTPException(status_code=400, detail="You can't limit your own access.")
+    before = _access_json(db, target)
+    AX.set_codes(db, target, body.entity_codes, source="manual")
+    after = _access_json(db, target)
+    audit.append(db, user.org_id, "consolidation.access_changed", user.id,
+                 {"user_id": target.id, "before": before["entity_codes"], "after": after["entity_codes"]})
+    db.commit()
+    return after

@@ -7,6 +7,8 @@ What the demo shows when consolidated:
 - AU01 ↔ NZ01 balances: 200 AUD break, exchange rate (NZ booked at the
   transaction-date rate).
 - AU01 ↔ AE01 balances and every management fee pair: matched.
+- Investments eliminated with goodwill (IN01 7,500; NZ01 2,800; AE01 5,000),
+  and NZ01 is 80% owned, so 20% of its equity and profit goes to NCI.
 """
 from __future__ import annotations
 
@@ -19,13 +21,16 @@ from app.db import models
 
 MONTH = "2026-10"
 
+# Parent's cost of investment (AUD) and ownership per subsidiary.
+OWNERSHIP = {"IN01": (60000.0, 100.0), "NZ01": (150000.0, 80.0), "AE01": (125000.0, 100.0)}
+
 GROUP_CHART = [
     ("1000", "Cash at bank", "Bank", False), ("1200", "Trade receivables", "Accounts Receivable", False),
     ("1500", "Intercompany receivable", "Other Current Asset", True),
-    ("1600", "Investment in subsidiaries", "Other Asset", False),
+    ("1600", "Investment in subsidiaries", "Other Asset", False, "investment"),
     ("2000", "Trade payables", "Accounts Payable", False),
     ("2500", "Intercompany payable", "Other Current Liability", True),
-    ("3000", "Share capital", "Equity", False), ("3100", "Retained earnings", "Equity", False),
+    ("3000", "Share capital", "Equity", False, "share_capital"), ("3100", "Retained earnings", "Equity", False),
     ("4000", "Sales", "Income", False), ("4500", "Intercompany management fee income", "Income", True),
     ("5000", "Cost of sales", "Cost of Goods Sold", False), ("6100", "Rent", "Expense", False),
     ("6200", "Salaries", "Expense", False), ("6500", "Intercompany management fees", "Expense", True),
@@ -40,11 +45,11 @@ RATES = {  # AUD per 1 unit
 # (code, name, country, currency, accounts [(number, name, type, balance debit+)], parent)
 ENTITIES: List[Tuple] = [
     ("AU01", "Acme Holdings Pty Ltd", "AU", "AUD", [
-        ("1000", "Cash at bank", "Bank", 500000), ("1200", "Trade debtors", "Accounts Receivable", 200000),
+        ("1000", "Cash at bank", "Bank", 465000), ("1200", "Trade debtors", "Accounts Receivable", 200000),
         ("1510", "Intercompany receivable - IN01", "Other Current Asset", 30000),
         ("1520", "Intercompany receivable - NZ01", "Other Current Asset", 20000),
         ("1530", "Intercompany receivable - AE01", "Other Current Asset", 15000),
-        ("1600", "Investment in subsidiaries", "Other Asset", 300000),
+        ("1600", "Investment in subsidiaries", "Other Asset", 335000),
         ("2000", "Trade creditors", "Accounts Payable", -150000), ("3000", "Share capital", "Equity", -600000),
         ("3100", "Retained earnings", "Equity", -150000), ("4000", "Sales", "Income", -400000),
         ("4510", "Management fee income - IN01", "Income", -18525),
@@ -101,9 +106,9 @@ def create(db: Session, user: models.User, approve_mappings: bool = True) -> mod
                                   created_by_user_id=user.id)
     db.add(g)
     db.flush()
-    for code, name, atype, ic in GROUP_CHART:
+    for code, name, atype, ic, *role in GROUP_CHART:
         db.add(models.GroupAccount(org_id=user.org_id, group_id=g.id, code=code, name=name, account_type=atype,
-                                   is_intercompany=ic))
+                                   is_intercompany=ic, role=role[0] if role else None))
     for cur, (close, avg, hist) in RATES.items():
         db.add(models.FxRate(org_id=user.org_id, group_id=g.id, month=MONTH, currency=cur, closing_rate=close,
                              average_rate=avg, historical_rate=hist, source="Demo rates", updated_by_user_id=user.id))
@@ -123,7 +128,8 @@ def create(db: Session, user: models.User, approve_mappings: bool = True) -> mod
                                      filename=f"{code}-gl-{MONTH}.csv", sha256="demo", row_count=len(AU_GL),
                                      rows_json=AU_GL, uploaded_by_user_id=user.id))
         e = models.GroupEntity(org_id=user.org_id, group_id=g.id, code=code, name=name, country=country,
-                               functional_currency=cur, ownership_pct=100.0, method="full", data_source_id=src.id,
+                               functional_currency=cur, ownership_pct=OWNERSHIP.get(code, (None, 100.0))[1], method="full",
+                               investment_cost=OWNERSHIP.get(code, (None, 100.0))[0], data_source_id=src.id,
                                parent_entity_id=by_code[parent].id if parent else None)
         db.add(e)
         db.flush()

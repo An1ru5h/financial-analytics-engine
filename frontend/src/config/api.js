@@ -24,6 +24,7 @@ export const API_ENDPOINTS = {
   sourceWriteEnable: (id) => `${API_BASE_URL}/api/sources/${id}/write-enable`,
 
   quickbooksConnect: `${API_BASE_URL}/api/sources/quickbooks/connect`,
+  xeroConnect: `${API_BASE_URL}/api/sources/xero/connect`,
 
   activity: `${API_BASE_URL}/api/activity`,
   workflows: `${API_BASE_URL}/api/workflows`,
@@ -68,6 +69,9 @@ export const API_ENDPOINTS = {
   consolidationDrill: (id, code) => `${API_BASE_URL}/api/consolidation/runs/${id}/drill/${encodeURIComponent(code)}`,
   consolidationEvidence: (id) => `${API_BASE_URL}/api/consolidation/runs/${id}/evidence`,
   consolidationAuditVerify: `${API_BASE_URL}/api/consolidation/audit/verify`,
+  consolidationEntity: (id) => `${API_BASE_URL}/api/consolidation/entities/${id}`,
+  consolidationAccess: `${API_BASE_URL}/api/consolidation/access`,
+  consolidationAccessUser: (userId) => `${API_BASE_URL}/api/consolidation/access/${userId}`,
 
   // Month-end close (v1/PROBLEM.md)
   closeSources: `${API_BASE_URL}/api/close/sources`,

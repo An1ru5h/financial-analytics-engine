@@ -180,9 +180,9 @@ export default function ConnectorsHub({
     } else if (oauthResult.connectedId) {
       const conn = connections.find((c) => String(c.id) === String(oauthResult.connectedId));
       if (conn && conn.status !== 'connected') {
-        notify(`QuickBooks authorized, but Sidwell couldn't read the company yet.`, 'error', conn.status_detail);
+        notify(`${conn.name} authorized, but Sidwell couldn't read it yet.`, 'error', conn.status_detail);
       } else {
-        notify(conn ? `Connected '${conn.name}'.` : 'QuickBooks connected.');
+        notify(conn ? `Connected '${conn.name}'.` : 'Connected.');
       }
       if (conn) setDetailsId(conn.id);
       if (onDataChanged) onDataChanged();

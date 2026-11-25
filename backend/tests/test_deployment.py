@@ -23,6 +23,7 @@ PRIVATE_OK = dict(
     APP_DATABASE_URL="postgresql://sidwell@db.internal/sidwell", APP_SECRET_KEY="k" * 44,
     LLM_PROVIDER="openai_compatible", LLM_BASE_URL="http://llm.internal:8000/v1",
     SEED_SAMPLE_DATA=False, EGRESS_ALLOWLIST=[],
+    AUTH_PROVIDER="oidc", OIDC_ISSUER="https://login.firm.internal/realms/sidwell", OIDC_CLIENT_ID="sidwell",
 )
 
 
@@ -184,3 +185,28 @@ def test_request_ids_are_echoed_and_logged(authed_client, make_org_owner):
     finally:
         logs.request_id.reset(token)
     assert line["message"] == "closed 2026-10" and line["request_id"] == "req-9" and line["period_id"] == 4
+
+
+# --- in-region AI gateway ----------------------------------------------------------------
+
+def test_bedrock_runs_in_the_configured_region(monkeypatch):
+    monkeypatch.setattr(config.settings, "LLM_PROVIDER", "bedrock")
+    monkeypatch.setattr(config.settings, "LLM_REGION", "ap-southeast-2")
+    monkeypatch.setattr(config.settings, "LLM_BASE_URL", "")
+    monkeypatch.setattr(config.settings, "LLM_API_KEY", "bedrock-api-key")
+    assert str(llm.build_client().base_url).startswith("https://bedrock-runtime.ap-southeast-2.amazonaws.com/openai/v1")
+    assert llm.is_configured() and llm.describe()["region"] == "ap-southeast-2"
+    assert any("needs LLM_REGION" in p for p in check_settings(_settings(LLM_PROVIDER="bedrock", LLM_REGION="")))
+
+
+def test_the_model_must_run_where_the_data_lives():
+    base = {**PRIVATE_OK, "DATA_REGIONS": ["australiaeast", "ap-southeast-2"]}
+    assert any("must say where the AI model runs" in p for p in check_settings(_settings(**base, LLM_REGION="")))
+    assert any("outside DATA_REGIONS" in p for p in check_settings(_settings(**base, LLM_REGION="us-east-1")))
+    assert check_settings(_settings(**base, LLM_REGION="australiaeast")) == []
+    bedrock = {**base, "LLM_PROVIDER": "bedrock", "LLM_BASE_URL": "", "LLM_REGION": "ap-southeast-2"}
+    assert any("bedrock-runtime.ap-southeast-2.amazonaws.com isn't in EGRESS_ALLOWLIST" in p
+               for p in check_settings(_settings(**bedrock)))
+    ok = {**bedrock, "EGRESS_ALLOWLIST": ["bedrock-runtime.ap-southeast-2.amazonaws.com"]}
+    assert check_settings(_settings(**ok)) == []
+    assert check_settings(_settings(**{**base, "LLM_PROVIDER": "disabled", "LLM_REGION": ""})) == []

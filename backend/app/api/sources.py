@@ -92,6 +92,8 @@ def _serialize(src: models.DataSource) -> dict:
         "username": cfg.get("username"),
         "realm_id": cfg.get("realm_id"),
         "environment": cfg.get("environment"),
+        "tenant_name": cfg.get("tenant_name"),
+        "currency": cfg.get("currency"),
         "original_filename": cfg.get("original_filename"),
         "webhook_hint": cfg.get("webhook_hint"),
         "verified_at": cfg.get("verified_at"),

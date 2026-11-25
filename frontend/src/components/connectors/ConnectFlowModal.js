@@ -237,13 +237,13 @@ export default function ConnectFlowModal({ isOpen, spec, mode = 'connect', conne
     setBusy('redirect');
     setFailure(null);
     try {
-      const res = await apiFetch(API_ENDPOINTS.quickbooksConnect);
+      const res = await apiFetch(spec.id === 'xero' ? API_ENDPOINTS.xeroConnect : API_ENDPOINTS.quickbooksConnect);
       const target = new URL(res.authorize_url);
       if (target.protocol !== 'https:') throw new Error('The authorization URL was not secure.');
       window.location.assign(target.toString());
     } catch (e) {
       setBusy(null);
-      setFailure({ message: e.message || 'Could not start the QuickBooks connection.', canSaveAnyway: false });
+      setFailure({ message: e.message || `Could not start the ${spec.name} connection.`, canSaveAnyway: false });
     }
   };
 
@@ -425,8 +425,10 @@ export default function ConnectFlowModal({ isOpen, spec, mode = 'connect', conne
   const renderOAuth = () => (
     <div className="space-y-3 text-sm text-slate-600">
       <p>
-        You&rsquo;ll be sent to Intuit to sign in and choose which QuickBooks company to share. When you approve,
-        you&rsquo;ll come straight back here.
+        {spec.id === 'xero'
+          ? <>You&rsquo;ll be sent to Xero to sign in and choose which organisations to share. Each one becomes its own ledger, ready for the close or a consolidation group.</>
+          : <>You&rsquo;ll be sent to Intuit to sign in and choose which QuickBooks company to share.</>}
+        {' '}When you approve, you&rsquo;ll come straight back here.
       </p>
       {mode === 'reauth' && connection && (
         <p className="text-xs text-slate-500">
@@ -478,7 +480,7 @@ export default function ConnectFlowModal({ isOpen, spec, mode = 'connect', conne
         }
         return { label: busy === 'save' ? 'Saving & testing…' : 'Save & test', onClick: updateCredentials };
       case AUTH.OAUTH2:
-        return { label: busy === 'redirect' ? 'Redirecting to QuickBooks…' : 'Continue to QuickBooks', onClick: startOAuth };
+        return { label: busy === 'redirect' ? `Redirecting to ${spec.id === 'xero' ? 'Xero' : 'QuickBooks'}…` : `Continue to ${spec.id === 'xero' ? 'Xero' : 'QuickBooks'}`, onClick: startOAuth };
       case AUTH.FILE_UPLOAD:
         return { label: busy === 'upload' ? 'Uploading…' : 'Upload', onClick: upload, disabled: !file };
       case AUTH.WEBHOOK:

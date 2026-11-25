@@ -91,6 +91,29 @@ def _persist(db: Session, user: models.User, req: ChatRequest, result: dict):
         logger.exception("Failed to persist chat message for org_id=%s session_id=%s", user.org_id, req.session_id)
 
 
+def _answer(db: Session, user: models.User, req: ChatRequest) -> dict:
+    """A consolidation question (no dataset picked) is answered from the
+    group's latest consolidation run; anything else goes to the dataset engine."""
+    if req.dataset_id is None:
+        from app.consolidation.ask import try_answer
+        try:
+            cons = try_answer(db, user, req.message)
+        except Exception:
+            logger.exception("Consolidation answer failed for org_id=%s", user.org_id)
+            cons = None
+        if cons:
+            return cons
+    try:
+        ctx = get_dataset_context(db, user.org_id, req.dataset_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    try:
+        return Orchestrator(db).execute_and_explain(req.message, dataset_ctx=ctx)
+    except Exception:
+        logger.exception("Chat orchestration failed for org_id=%s dataset_id=%s", user.org_id, req.dataset_id)
+        raise HTTPException(status_code=502, detail="Analysis failed — please try again in a moment.")
+
+
 @router.post("/message")
 def send_message(
     req: ChatRequest,
@@ -98,18 +121,7 @@ def send_message(
     user: models.User = Depends(get_current_user),
 ):
     check_rate_limit(f"chat:{user.org_id}", settings.CHAT_RATE_LIMIT_PER_MINUTE)
-
-    try:
-        ctx = get_dataset_context(db, user.org_id, req.dataset_id)
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-
-    try:
-        result = Orchestrator(db).execute_and_explain(req.message, dataset_ctx=ctx)
-    except Exception:
-        logger.exception("Chat orchestration failed for org_id=%s dataset_id=%s", user.org_id, req.dataset_id)
-        raise HTTPException(status_code=502, detail="Analysis failed — please try again in a moment.")
-
+    result = _answer(db, user, req)
     _persist(db, user, req, result)
     return result
 
@@ -121,18 +133,7 @@ async def stream_message(
     user: models.User = Depends(get_current_user),
 ):
     check_rate_limit(f"chat:{user.org_id}", settings.CHAT_RATE_LIMIT_PER_MINUTE)
-
-    try:
-        ctx = get_dataset_context(db, user.org_id, req.dataset_id)
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-
-    try:
-        result = Orchestrator(db).execute_and_explain(req.message, dataset_ctx=ctx)
-    except Exception:
-        logger.exception("Chat orchestration failed for org_id=%s dataset_id=%s", user.org_id, req.dataset_id)
-        raise HTTPException(status_code=502, detail="Analysis failed — please try again in a moment.")
-
+    result = _answer(db, user, req)
     _persist(db, user, req, result)
 
     async def event_generator():

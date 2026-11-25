@@ -34,6 +34,11 @@ from app.db import models
 
 CTA = {"code": "FCTR", "name": "Foreign currency translation reserve", "account_type": "Equity"}
 IC_DIFF = {"code": "ICDIFF", "name": "Intercompany differences (unreconciled)", "account_type": "Other Current Asset"}
+GOODWILL = {"code": "GOODWILL", "name": "Goodwill on consolidation", "account_type": "Other Asset"}
+BARGAIN = {"code": "BARGAIN", "name": "Bargain purchase / pre-acquisition reserve", "account_type": "Equity"}
+NCI = {"code": "NCI", "name": "Non-controlling interests", "account_type": "Equity"}
+NCI_PL = {"code": "NCIPL", "name": "Profit attributable to non-controlling interests", "account_type": "Other Expense"}
+VIRTUAL = {a["code"]: a for a in (CTA, IC_DIFF, GOODWILL, BARGAIN, NCI, NCI_PL)}
 TIMING_DAYS = 7  # GL entries this close to month end can be in transit
 
 
@@ -98,8 +103,6 @@ def compute(group: dict, entities: List[dict], group_accounts: List[dict], rates
         if e.get("tb") is None:
             blockers.append(f"{e['code']} has no ledger connected.")
             continue
-        if e["ownership_pct"] < 100:
-            warnings.append(f"{e['code']} is {e['ownership_pct']:g}% owned; non-controlling interest isn't split out yet.")
         cur = e["functional_currency"]
         lines, unmapped = [], []
         for row in e["tb"]:
@@ -189,6 +192,8 @@ def compute(group: dict, entities: List[dict], group_accounts: List[dict], rates
                 desc += f"; {abs(diff):,.2f} {pres} break held in {IC_DIFF['code']} until resolved"
             eliminations.append({"kind": "intercompany", "pair": _side(key, ents), "description": desc, "lines": jl})
 
+    eliminations += _equity_eliminations(translations, ents, ga, pres, warnings)
+
     # --- aggregate trial balance (before eliminations) ------------------------------------
     rows: Dict[str, dict] = {}
 
@@ -208,7 +213,7 @@ def compute(group: dict, entities: List[dict], group_accounts: List[dict], rates
             r["aggregate"] += t["cta"]
     for r in rows.values():
         r["aggregate"] = _r(r["aggregate"])
-    tb = sorted(rows.values(), key=lambda r: (r["code"] in (CTA["code"], IC_DIFF["code"]), r["code"]))
+    tb = sorted(rows.values(), key=lambda r: (r["code"] in VIRTUAL, r["code"]))
     breaks = [m for m in matches if m["status"] == "break"]
     return {
         "month": month, "presentation_currency": pres,
@@ -219,6 +224,107 @@ def compute(group: dict, entities: List[dict], group_accounts: List[dict], rates
                     "ic_break_total": _r(sum(abs(m["difference"]) for m in breaks)),
                     "cta_total": _r(sum(t["cta"] for t in translations))},
     }
+
+
+def _has_role(g: dict, role: str, words: Tuple[str, ...]) -> bool:
+    """A group account plays a role when it's tagged with it, or (untagged) its name says so."""
+    if g.get("role"):
+        return g["role"] == role
+    name = g["name"].lower()
+    return any(w in name for w in words)
+
+
+def _line(code: str, name: str, amount: float, entity_code: Optional[str], gid: Optional[int] = None) -> dict:
+    """A journal line from a debit-positive amount."""
+    a = _r(amount)
+    return {"group_account_id": gid, "code": code, "name": name, "entity_code": entity_code,
+            "debit": a if a > 0 else 0.0, "credit": -a if a < 0 else 0.0}
+
+
+def _equity_eliminations(translations: List[dict], ents: Dict[int, dict], ga: Dict[int, dict], pres: str,
+                         warnings: List[str]) -> List[dict]:
+    """Per subsidiary:
+    - investment: the parent's cost of investment against its share of the
+      subsidiary's share capital; the difference is goodwill (or, when the
+      share is worth more than the cost, a bargain purchase reserve). Reserves
+      at acquisition are taken as nil, which the entry says.
+    - non-controlling interest: the minority's share of the subsidiary's
+      equity (including its translation reserve) and of its profit for the
+      period, moved to NCI.
+    Amounts are in the presentation currency, as translated."""
+    out: List[dict] = []
+    by_entity = {t["entity_id"]: t for t in translations}
+    invest_words = ("investment in subsidiar", "investments in subsidiar", "investment in group")
+    capital_words = ("share capital", "issued capital", "common stock", "capital stock")
+    costs_by_parent: Dict[int, float] = {}
+
+    for t in translations:
+        e = ents[t["entity_id"]]
+        parent_id = e.get("parent_entity_id")
+        if not parent_id or parent_id not in by_entity:
+            continue
+        parent = ents[parent_id]
+        own = (e.get("ownership_pct") or 100.0) / 100.0
+        sums: Dict[int, float] = {}
+        for l in t["lines"]:
+            sums[l["group_account_id"]] = sums.get(l["group_account_id"], 0.0) + l["translated"]
+        capital = {gid: amt for gid, amt in sums.items() if _has_role(ga[gid], "share_capital", capital_words)}
+
+        cost = e.get("investment_cost")
+        if cost is not None:
+            costs_by_parent[parent_id] = costs_by_parent.get(parent_id, 0.0) + cost
+            inv_gid = next((l["group_account_id"] for l in by_entity[parent_id]["lines"]
+                            if _has_role(ga[l["group_account_id"]], "investment", invest_words)), None)
+            if inv_gid is None:
+                warnings.append(f"{parent['code']} has no investment account for {e['code']}; "
+                                f"tag one as the investment account to eliminate it.")
+            elif not capital:
+                warnings.append(f"{e['code']} has no share capital account to eliminate its investment against.")
+            else:
+                jl = [_line(ga[gid]["code"], ga[gid]["name"], -amt * own, e["code"], gid) for gid, amt in capital.items()]
+                share = sum(l["debit"] - l["credit"] for l in jl)
+                jl.append(_line(ga[inv_gid]["code"], ga[inv_gid]["name"], -cost, parent["code"], inv_gid))
+                diff = _r(cost - share)
+                if diff > 0:
+                    jl.append(_line(GOODWILL["code"], GOODWILL["name"], diff, None))
+                elif diff < 0:
+                    jl.append(_line(BARGAIN["code"], BARGAIN["name"], diff, None))
+                what = (f"goodwill of {diff:,.2f}" if diff > 0 else
+                        f"a bargain purchase reserve of {-diff:,.2f}" if diff < 0 else "no goodwill")
+                out.append({"kind": "investment", "pair": f"{parent['code']} → {e['code']}",
+                            "description": f"Eliminate {parent['code']}'s investment in {e['code']} ({cost:,.2f} {pres}) "
+                                           f"against {own:.0%} of its share capital, leaving {what}. Assumes "
+                                           f"{e['code']}'s reserves at acquisition were nil.",
+                            "lines": jl})
+        elif any(_has_role(ga[l["group_account_id"]], "investment", invest_words) for l in by_entity[parent_id]["lines"]):
+            warnings.append(f"Enter the cost of {parent['code']}'s investment in {e['code']} to eliminate it.")
+
+        if own < 1:
+            nci = 1 - own
+            jl = []
+            for gid, amt in sums.items():
+                if M.account_class(ga[gid]["account_type"]) == "equity" and abs(amt) >= 0.005:
+                    jl.append(_line(ga[gid]["code"], ga[gid]["name"], -amt * nci, e["code"], gid))
+            if abs(t["cta"]) >= 0.005:
+                jl.append(_line(CTA["code"], CTA["name"], -t["cta"] * nci, e["code"]))
+            pl = sum(amt for gid, amt in sums.items()
+                     if M.account_class(ga[gid]["account_type"]) in ("income", "expense"))
+            if abs(pl) >= 0.005:
+                jl.append(_line(NCI_PL["code"], NCI_PL["name"], -pl * nci, e["code"]))
+            total = _r(sum(l["debit"] - l["credit"] for l in jl))
+            jl.append(_line(NCI["code"], NCI["name"], -total, e["code"]))
+            out.append({"kind": "nci", "pair": e["code"],
+                        "description": f"Move the {nci:.0%} non-controlling share of {e['code']}'s equity and "
+                                       f"profit to non-controlling interests ({total:,.2f} {pres}).",
+                        "lines": jl})
+
+    for pid, total_cost in costs_by_parent.items():
+        held = sum(l["translated"] for l in by_entity[pid]["lines"]
+                   if _has_role(ga[l["group_account_id"]], "investment", invest_words))
+        if abs(held - total_cost) >= 1.0:
+            warnings.append(f"{ents[pid]['code']}'s investment accounts show {held:,.2f} {pres} but the entered "
+                            f"investment costs add up to {total_cost:,.2f}; the difference stays on the balance sheet.")
+    return out
 
 
 def _gl_amount(p: dict, account_type: Optional[str] = None) -> float:
@@ -297,7 +403,7 @@ def gather(db: Session, group: models.ConsolidationGroup, month: str) -> Tuple[L
     ents = []
     for e in group.entities:
         row = {"id": e.id, "code": e.code, "name": e.name, "functional_currency": e.functional_currency,
-               "method": e.method, "ownership_pct": e.ownership_pct, "tb": None, "gl": [], "error": None,
+               "method": e.method, "ownership_pct": e.ownership_pct, "parent_entity_id": e.parent_entity_id, "investment_cost": e.investment_cost, "tb": None, "gl": [], "error": None,
                "mappings": {m.source_account_id: {"group_account_id": m.group_account_id, "status": m.status,
                                                   "counterparty_entity_id": m.counterparty_entity_id}
                             for m in db.query(models.AccountMapping).filter_by(entity_id=e.id)}}
@@ -314,7 +420,7 @@ def gather(db: Session, group: models.ConsolidationGroup, month: str) -> Tuple[L
                 row["error"] = f"couldn't read the ledger: {exc}"
         ents.append(row)
     accounts = [{"id": a.id, "code": a.code, "name": a.name, "account_type": a.account_type,
-                 "fx_method": a.fx_method, "is_intercompany": a.is_intercompany} for a in group.accounts]
+                 "fx_method": a.fx_method, "is_intercompany": a.is_intercompany, "role": a.role} for a in group.accounts]
     return ents, accounts, _rates(db, group.id, month)
 
 
@@ -358,7 +464,7 @@ def consolidated_tb(run: models.ConsolidationRun, entries: List[models.Eliminati
             continue
         for l in e.lines_json:
             r = rows.setdefault(l["code"], {"group_account_id": l["group_account_id"], "code": l["code"],
-                                            "name": l["name"], "account_type": IC_DIFF["account_type"],
+                                            "name": l["name"], "account_type": (VIRTUAL.get(l["code"]) or IC_DIFF)["account_type"],
                                             "by_entity": {}, "aggregate": 0.0,
                                             "eliminations_approved": 0.0, "eliminations_proposed": 0.0})
             amt = (l["debit"] or 0) - (l["credit"] or 0)
@@ -370,7 +476,7 @@ def consolidated_tb(run: models.ConsolidationRun, entries: List[models.Eliminati
         r["consolidated"] = _r(r["aggregate"] + r["eliminations_approved"])
         r["pro_forma"] = _r(r["consolidated"] + r["eliminations_proposed"])
         out.append(r)
-    out.sort(key=lambda r: (r["code"] in (CTA["code"], IC_DIFF["code"]), r["code"]))
+    out.sort(key=lambda r: (r["code"] in VIRTUAL, r["code"]))
     return {"rows": out, "out_of_balance": _r(sum(r["consolidated"] for r in out)),
             "pro_forma_out_of_balance": _r(sum(r["pro_forma"] for r in out))}
 

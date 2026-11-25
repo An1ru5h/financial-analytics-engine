@@ -108,6 +108,32 @@ def test_consolidate_explain_eliminate_approve(demo, authed_client, db_session):
     assert v["ok"] and v["entries"] >= len(run["eliminations"]) + 3
 
 
+def test_investments_eliminated_with_goodwill_and_nci_split_out(demo):
+    api, _, _, gid = demo
+    run = api.post(f"/api/consolidation/groups/{gid}/runs", json={"month": "2026-10"}).json()
+    inv = {e["description"].split("investment in ")[1][:4]: e for e in run["eliminations"] if e["kind"] == "investment"}
+    assert set(inv) == {"IN01", "NZ01", "AE01"}
+    goodwill = lambda e: sum(l["debit"] for l in e["lines"] if l["code"] == "GOODWILL")
+    assert goodwill(inv["IN01"]) == 7500.0 and goodwill(inv["NZ01"]) == 2800.0 and goodwill(inv["AE01"]) == 5000.0
+    for e in run["eliminations"]:
+        assert round(sum(l["debit"] - l["credit"] for l in e["lines"]), 2) == 0, e["description"]
+
+    nci = [e for e in run["eliminations"] if e["kind"] == "nci"]
+    assert len(nci) == 1 and "NZ01" in nci[0]["description"] and "20%" in nci[0]["description"]
+    nz = next(t for t in run["translations"] if t["code"] == "NZ01")
+    nz_equity = sum(l["translated"] for l in nz["lines"] if l["code"] in ("3000", "3100")) + nz["cta"]
+    nz_profit = sum(l["translated"] for l in nz["lines"] if l["code"][0] in "456")
+    expected_nci = round(0.2 * (nz_equity + nz_profit), 2)
+
+    rows = {r["code"]: r for r in run["consolidated_tb"]["rows"]}
+    assert rows["1600"]["pro_forma"] == 0                  # investment gone
+    assert rows["3000"]["pro_forma"] == -600000.0          # only the parent's share capital left
+    assert rows["GOODWILL"]["pro_forma"] == 15300.0
+    assert abs(rows["NCI"]["pro_forma"] - expected_nci) <= 0.02
+    assert run["consolidated_tb"]["pro_forma_out_of_balance"] == 0
+    assert not any("non-controlling" in w for w in run["warnings"])
+
+
 def test_tampering_with_the_audit_chain_is_detected(demo, db_session):
     api, preparer, _, gid = demo
     api.post(f"/api/consolidation/groups/{gid}/runs", json={"month": "2026-10"})
@@ -163,4 +189,3 @@ def test_compute_flags_not_booked_and_missing_counterparty():
     res = E.compute({"name": "G", "presentation_currency": "AUD"}, ents, ga, {}, "2026-10")
     m = res["intercompany"][0]
     assert m["cause"] == "not_booked" and "S has nothing booked" in m["reason"]
-    assert any("80% owned" in w for w in res["warnings"])

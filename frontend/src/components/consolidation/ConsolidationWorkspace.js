@@ -22,6 +22,7 @@ const STATUS_TONE = {
   break: 'bg-rose-50 text-rose-800', blocked: 'bg-rose-50 text-rose-800',
 };
 const CAUSE = { in_transit: 'In transit', fx: 'Exchange rate', not_booked: 'Not booked', mismatch: 'Unexplained' };
+const KIND = { intercompany: 'Intercompany', investment: 'Investment', nci: 'Non-controlling interest' };
 
 function Card({ title, right, children }) {
   return (
@@ -123,8 +124,76 @@ function MappingReview({ entity, group, act, onChanged }) {
   );
 }
 
+function NumberField({ value, onSave, label }) {
+  const [v, setV] = useState(value ?? '');
+  useEffect(() => { setV(value ?? ''); }, [value]);
+  const commit = () => {
+    const next = v === '' ? null : Number(v);
+    if (next !== (value ?? null) && (next === null || !Number.isNaN(next))) onSave(next);
+  };
+  return (
+    <input type="number" step="any" aria-label={label} value={v} onChange={(e) => setV(e.target.value)} onBlur={commit}
+      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+      className="border border-slate-300 rounded-lg px-2 py-1 w-28 text-sm" />
+  );
+}
+
+function AccessPanel({ group, act }) {
+  const [users, setUsers] = useState(null);
+  const [denied, setDenied] = useState(false);
+  const load = useCallback(() => act(async () => {
+    try { setUsers(await apiFetch(C.consolidationAccess)); } catch (e) {
+      if (/owner/i.test(e.message)) setDenied(true); else throw e;
+    }
+  }), [act]);
+  useEffect(() => { load(); }, [load]);
+  if (denied || !users) return null;
+  const codes = group.entities.map((e) => e.code);
+  const toggle = (u, code) => act(async () => {
+    const has = u.entity_codes.includes(code);
+    const next = has ? u.entity_codes.filter((c) => c !== code) : [...u.entity_codes, code];
+    await apiFetch(C.consolidationAccessUser(u.user_id), { method: 'PUT', body: { entity_codes: next } });
+    await load();
+  });
+  return (
+    <Card title="Who sees which entities">
+      <p className="text-xs text-slate-500 mb-3">
+        No entities ticked means the whole group (CFO, group controller). Ticking entities limits a person to them.
+        Access that comes from your company's directory groups (SSO) is marked and changes there.
+      </p>
+      <table className="w-full text-sm">
+        <thead><tr className="text-left text-xs text-slate-500 border-b">
+          <th className="py-2 pr-3">Person</th>{codes.map((c) => <th key={c} className="pr-3">{c}</th>)}<th>Scope</th>
+        </tr></thead>
+        <tbody>
+          {users.map((u) => (
+            <tr key={u.user_id} className="border-b border-slate-100">
+              <td className="py-2 pr-3">{u.name || u.email || `User ${u.user_id}`}
+                {u.role === 'owner' && <span className="ml-1"><Badge>owner</Badge></span>}</td>
+              {codes.map((c) => (
+                <td key={c} className="pr-3">
+                  <input type="checkbox" aria-label={`${u.email || u.user_id} ${c}`} checked={u.entity_codes.includes(c)}
+                    disabled={u.role === 'owner'} onChange={() => toggle(u, c)} />
+                </td>
+              ))}
+              <td className="text-xs text-slate-600">
+                {u.scope === 'group' ? 'Whole group' : u.entity_codes.join(', ')}
+                {u.sources.includes('sso') && <span className="ml-1"><Badge tone="bg-violet-50 text-violet-800">SSO</Badge></span>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Card>
+  );
+}
+
 function SetupTab({ group, act, reload }) {
   const [open, setOpen] = useState(null);
+  const saveEntity = (e, body) => act(async () => {
+    await apiFetch(C.consolidationEntity(e.id), { method: 'PATCH', body });
+    await reload();
+  });
   const byId = Object.fromEntries(group.entities.map((e) => [e.id, e]));
   return (
     <div className="space-y-4">
@@ -132,7 +201,8 @@ function SetupTab({ group, act, reload }) {
         <table className="w-full text-sm">
           <thead><tr className="text-left text-xs text-slate-500 border-b">
             <th className="py-2 pr-3">Entity</th><th className="pr-3">Currency</th><th className="pr-3">Parent</th>
-            <th className="pr-3">Owned</th><th className="pr-3">Mapping</th><th />
+            <th className="pr-3">Owned %</th><th className="pr-3">Investment cost ({group.presentation_currency})</th>
+            <th className="pr-3">Mapping</th><th />
           </tr></thead>
           <tbody>
             {group.entities.map((e) => (
@@ -142,7 +212,18 @@ function SetupTab({ group, act, reload }) {
                     {!e.data_source_id && <span className="ml-2"><Badge tone="bg-amber-50 text-amber-800">No ledger</Badge></span>}</td>
                   <td className="pr-3">{e.functional_currency}</td>
                   <td className="pr-3">{e.parent_entity_id ? byId[e.parent_entity_id]?.code : 'Top parent'}</td>
-                  <td className="pr-3">{e.ownership_pct}%</td>
+                  <td className="pr-3">
+                    {e.parent_entity_id ? (
+                      <NumberField label={`${e.code} ownership`} value={e.ownership_pct}
+                        onSave={(v) => saveEntity(e, { ownership_pct: v })} />
+                    ) : '100'}
+                  </td>
+                  <td className="pr-3">
+                    {e.parent_entity_id ? (
+                      <NumberField label={`${e.code} investment cost`} value={e.investment_cost}
+                        onSave={(v) => saveEntity(e, { investment_cost: v })} />
+                    ) : <span className="text-xs text-slate-400">—</span>}
+                  </td>
                   <td className="pr-3">
                     <Badge tone={e.mapping.complete ? STATUS_TONE.approved : STATUS_TONE.suggested}>
                       {e.mapping.complete ? 'Complete' : `${e.mapping.unmapped} to review`}
@@ -153,7 +234,7 @@ function SetupTab({ group, act, reload }) {
                   </td>
                 </tr>
                 {open === e.id && (
-                  <tr><td colSpan={6} className="py-3 bg-slate-50 px-3 rounded-lg">
+                  <tr><td colSpan={7} className="py-3 bg-slate-50 px-3 rounded-lg">
                     <MappingReview entity={e} group={group} act={act} onChanged={reload} />
                   </td></tr>
                 )}
@@ -166,12 +247,14 @@ function SetupTab({ group, act, reload }) {
         <div className="grid sm:grid-cols-2 gap-x-6 text-sm">
           {group.accounts.map((a) => (
             <div key={a.id} className="flex justify-between py-1 border-b border-slate-100">
-              <span>{a.code} {a.name} {a.is_intercompany && <Badge tone="bg-violet-50 text-violet-800">IC</Badge>}</span>
+              <span>{a.code} {a.name} {a.is_intercompany && <Badge tone="bg-violet-50 text-violet-800">IC</Badge>}
+                {a.role && <span className="ml-1"><Badge>{a.role === 'investment' ? 'investment' : 'share capital'}</Badge></span>}</span>
               <span className="text-xs text-slate-500">{a.fx_method}</span>
             </div>
           ))}
         </div>
       </Card>
+      <AccessPanel group={group} act={act} />
     </div>
   );
 }
@@ -269,6 +352,12 @@ function ConsolidateTab({ group, month, act }) {
         )}
       </div>
 
+      {run?.scoped_to && (
+        <div className="bg-blue-50 border border-blue-200 text-blue-900 text-sm rounded-xl px-4 py-3">
+          You can see {run.scoped_to.join(', ')} only: their translated figures, intercompany pairs and entries.
+          Group totals, approval and the evidence pack are for group-wide users.
+        </div>
+      )}
       {!run ? (
         <Card><p className="text-sm text-slate-600">Not consolidated yet for {monthLabel(month)}.</p></Card>
       ) : (
@@ -319,7 +408,9 @@ function ConsolidateTab({ group, month, act }) {
               {run.eliminations.map((e) => (
                 <div key={e.id} className="border border-slate-200 rounded-xl p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                    <div className="text-sm font-medium text-slate-900">{e.description}</div>
+                    <div className="text-sm font-medium text-slate-900">
+                      <span className="mr-2"><Badge>{KIND[e.kind] || e.kind}</Badge></span>{e.description}
+                    </div>
                     <div className="flex items-center gap-1">
                       <Badge tone={STATUS_TONE[e.status]}>{e.status}</Badge>
                       {run.status !== 'approved' && e.status !== 'approved' && <Btn small onClick={() => decide(e, 'approved')}>Approve</Btn>}

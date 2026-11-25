@@ -42,7 +42,7 @@ from app.workflows import activity
 
 router = APIRouter(prefix="/api/close", tags=["close"])
 
-LEDGER_KINDS = ("quickbooks", "netsuite", "ledger_file")
+LEDGER_KINDS = ("quickbooks", "netsuite", "xero", "ledger_file")
 
 
 class PeriodCreate(BaseModel):

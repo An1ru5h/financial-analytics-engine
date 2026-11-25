@@ -127,6 +127,8 @@ export function connectionSubtitle(conn) {
       return [conn.host, conn.database].filter(Boolean).join(' / ') || '—';
     case 'quickbooks':
       return conn.realm_id ? `Company ${conn.realm_id} · ${conn.environment || 'sandbox'}` : 'QuickBooks company';
+    case 'xero':
+      return conn.tenant_name || 'Xero organisation';
     case 'file':
       return conn.original_filename || 'Uploaded file';
     case 'sample':

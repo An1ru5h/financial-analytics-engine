@@ -37,6 +37,18 @@ from app.db import models  # noqa: E402
 from app.db.session import SessionLocal  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _no_real_ai_in_consolidation(monkeypatch):
+    """Consolidation's AI calls (mapping suggestions, Ask answers) never reach a
+    real model in tests; a test that wants one installs a fake."""
+    from app.consolidation import ask, mapping
+
+    def _off(*_a, **_k):
+        raise RuntimeError("AI model disabled in tests")
+    monkeypatch.setattr(mapping, "default_ai", lambda: None)
+    monkeypatch.setattr(ask, "default_llm_call", _off)
+
+
 @pytest.fixture
 def db_session():
     db = SessionLocal()

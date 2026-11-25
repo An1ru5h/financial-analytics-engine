@@ -33,8 +33,8 @@ const CONNECTORS_PATHS = ['/connectors', '/sources'];
 function readOAuthReturn() {
   if (typeof window === 'undefined') return null;
   const params = new URLSearchParams(window.location.search);
-  const connectedId = params.get('quickbooks_connected');
-  const error = params.get('quickbooks_error');
+  const connectedId = params.get('quickbooks_connected') || params.get('xero_connected');
+  const error = params.get('quickbooks_error') || params.get('xero_error');
   return connectedId || error ? { connectedId, error } : null;
 }
 

@@ -113,10 +113,13 @@ def _try_init_firebase_admin() -> bool:
 
 
 class AuthenticatedUser:
-    def __init__(self, uid: str, email: Optional[str] = None, name: Optional[str] = None):
+    def __init__(self, uid: str, email: Optional[str] = None, name: Optional[str] = None,
+                 groups: Optional[list] = None, sso: bool = False):
         self.uid = uid
         self.email = email
         self.name = name
+        self.groups = groups or []
+        self.sso = sso
 
 
 def _verify_with_admin(token: str) -> Optional[AuthenticatedUser]:
@@ -193,7 +196,18 @@ def _verify_manual(token: str) -> Optional[AuthenticatedUser]:
         return None
 
 
+def _verify_oidc(token: str) -> Optional[AuthenticatedUser]:
+    from app.core import oidc
+    claims = oidc.verify(token)
+    if not claims:
+        return None
+    return AuthenticatedUser(uid=f"oidc|{claims['sub']}", email=claims.get("email") or claims.get("preferred_username"),
+                             name=claims.get("name"), groups=oidc.groups_from(claims), sso=True)
+
+
 def verify_token(token: str) -> Optional[AuthenticatedUser]:
+    if settings.AUTH_PROVIDER == "oidc":
+        return _verify_oidc(token)
     if _try_init_firebase_admin():
         user = _verify_with_admin(token)
         if user:
@@ -215,7 +229,37 @@ async def get_optional_current_user(
 _LOCAL_DEV_UID = "local-dev-user"
 
 
+def _sso_user(db: Session, auth_user: AuthenticatedUser) -> models.User:
+    """SSO users all belong to the deployment's one organisation; their role and
+    entity scope follow their directory groups at every sign-in."""
+    from app.consolidation.access import set_codes
+    from app.core import oidc
+
+    org = db.query(models.Organization).filter(models.Organization.name == settings.OIDC_ORG_NAME).first()
+    if org is None:
+        org = models.Organization(name=settings.OIDC_ORG_NAME)
+        db.add(org)
+        db.flush()
+    user = db.query(models.User).filter(models.User.firebase_uid == auth_user.uid).first()
+    if user is None:
+        first = db.query(models.User).filter(models.User.org_id == org.id).first() is None
+        user = models.User(firebase_uid=auth_user.uid, org_id=org.id, role="owner" if first else "member")
+        db.add(user)
+    user.email = auth_user.email or user.email
+    user.name = auth_user.name or user.name
+    role = oidc.role_for(auth_user.groups)
+    if role:
+        user.role = role
+    db.flush()
+    set_codes(db, user, oidc.entity_codes_for(auth_user.groups), source="sso")
+    db.commit()
+    db.refresh(user)
+    return user
+
+
 def _get_or_create_org_user(db: Session, auth_user: AuthenticatedUser) -> models.User:
+    if getattr(auth_user, "sso", False):
+        return _sso_user(db, auth_user)
     user = db.query(models.User).filter(models.User.firebase_uid == auth_user.uid).first()
     if user:
         # keep email/name fresh

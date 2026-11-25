@@ -10,6 +10,8 @@ expense), whatever the names say.
 """
 from __future__ import annotations
 
+import json
+import logging
 import re
 from difflib import SequenceMatcher
 from typing import Callable, Dict, List, Optional
@@ -44,6 +46,58 @@ _SYNONYMS = {
 
 AiSuggester = Callable[[List[dict], List[dict]], Dict[str, dict]]
 """(unplaced source accounts, group accounts) -> {source_id: {group_account_id, confidence, reason}}"""
+
+
+AI_SYSTEM = (
+    "You map a subsidiary's ledger accounts onto a group chart of accounts for consolidation. "
+    "For each source account pick the single best group account of the SAME class (asset, liability, equity, "
+    "income, expense), or null when none fits. Intercompany group accounts only for accounts that are clearly "
+    "with another group company. Reply with JSON only: "
+    '{"mappings": [{"source_id": "...", "group_account_id": 123 or null, "confidence": 0.0-1.0, "reason": "..."}]}'
+)
+
+
+def llm_suggester(call: Callable[[str, str], str]) -> AiSuggester:
+    """An AiSuggester backed by a chat model. `call(system, user) -> text`.
+    Sends account ids, names and types only -- never balances or postings."""
+    def suggest_with_ai(unplaced: List[dict], group: List[dict]) -> Dict[str, dict]:
+        payload = {
+            "source_accounts": [{"source_id": str(s["id"]), "name": s.get("name"),
+                                 "type": normalise_type(s.get("account_type")) or s.get("account_type"),
+                                 "class": account_class(s.get("account_type"))} for s in unplaced],
+            "group_accounts": [{"group_account_id": g["id"], "code": g["code"], "name": g["name"],
+                                "type": g["account_type"], "class": account_class(g["account_type"]),
+                                "intercompany": bool(g.get("is_intercompany"))} for g in group],
+        }
+        text = call(AI_SYSTEM, json.dumps(payload))
+        match = re.search(r"\{.*\}", text or "", re.S)
+        data = json.loads(match.group(0)) if match else {}
+        out = {}
+        for m in data.get("mappings", []):
+            sid, gid = str(m.get("source_id")), m.get("group_account_id")
+            if gid is None:
+                continue
+            conf = m.get("confidence")
+            out[sid] = {"group_account_id": int(gid),
+                        "confidence": round(min(float(conf), 0.85), 2) if isinstance(conf, (int, float)) else 0.6,
+                        "reason": f"AI: {m.get('reason') or 'suggested by the model'}"}
+        return out
+    return suggest_with_ai
+
+
+def default_ai() -> Optional[AiSuggester]:
+    """The configured model as a suggester, or None when AI is off."""
+    from app.core import llm
+    from app.core.config import settings
+    if not getattr(settings, "CONSOLIDATION_AI_MAPPING", True) or not llm.is_configured():
+        return None
+
+    def call(system: str, user: str) -> str:
+        r = llm.client.chat.completions.create(model=llm.EXPLAINER_MODEL, temperature=0,
+                                               messages=[{"role": "system", "content": system},
+                                                         {"role": "user", "content": user}])
+        return r.choices[0].message.content
+    return llm_suggester(call)
 
 
 def account_class(account_type: Optional[str]) -> Optional[str]:
@@ -116,7 +170,12 @@ def suggest(source_accounts: List[dict], group_accounts: List[dict],
     unplaced = [s for s in source_accounts if out[str(s["id"])]["group_account_id"] is None]
     if ai and unplaced:
         by_id = {g["id"]: g for g in group_accounts}
-        for sid, ans in (ai(unplaced, group_accounts) or {}).items():
+        try:
+            answers = ai(unplaced, group_accounts) or {}
+        except Exception as exc:  # the model being off or wrong leaves the rule suggestions as they are
+            logging.getLogger("sidwell.consolidation.mapping").warning("AI mapping skipped: %s", exc)
+            answers = {}
+        for sid, ans in answers.items():
             g = by_id.get(ans.get("group_account_id"))
             src = next((s for s in unplaced if str(s["id"]) == str(sid)), None)
             if not g or not src:

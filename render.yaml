@@ -30,6 +30,17 @@ services:
         generateValue: true
       - key: OPENROUTER_API_KEY
         sync: false
+      # QuickBooks Online connector. Set these in the Render dashboard once an Intuit
+      # Developer app exists; QBO_REDIRECT_URI must be
+      # https://sidwell-backend.onrender.com/api/sources/quickbooks/callback
+      - key: QBO_CLIENT_ID
+        sync: false
+      - key: QBO_CLIENT_SECRET
+        sync: false
+      - key: QBO_REDIRECT_URI
+        sync: false
+      - key: QBO_ENVIRONMENT
+        value: sandbox
       # Optional: full Firebase Admin verification (service-account JSON).
       # Without it the backend falls back to Google tokeninfo + aud/iss/exp checks.
       - key: FIREBASE_CREDENTIALS_JSON

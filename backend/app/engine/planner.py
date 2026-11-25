@@ -8,20 +8,14 @@ import logging
 import os
 
 import polars as pl
-from openai import OpenAI
+from app.core import llm
 
 from app.engine.plan import AnalysisPlan
 
 logger = logging.getLogger(__name__)
 
-client = OpenAI(
-    api_key=os.getenv("OPENROUTER_API_KEY", "mock-key-for-now"),
-    base_url="https://openrouter.ai/api/v1",
-    timeout=30.0,
-    max_retries=1,
-)
-
-PLANNER_MODEL = os.getenv("SIDWELL_PLANNER_MODEL", "meta-llama/llama-3.1-8b-instruct")
+client = llm.client  # see app/core/llm.py
+PLANNER_MODEL = llm.PLANNER_MODEL
 
 
 def _profile_dataset(executor) -> dict:

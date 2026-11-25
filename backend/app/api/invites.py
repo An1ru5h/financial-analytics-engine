@@ -17,7 +17,6 @@ from sqlalchemy.orm import Session
 
 from app.api.auth import _validate_email, _normalise
 from app.core.auth import AuthenticatedUser, get_optional_current_user, require_owner
-from app.core.client_scope import ensure_default_client
 from app.core.config import settings
 from app.core.email import send_email
 from app.db import models
@@ -120,7 +119,6 @@ def accept_invite(
     db.commit()
     db.refresh(member)
 
-    client = ensure_default_client(db, invite.org_id)
-    ensure_sample_source(db, invite.org_id, client.id)
+    ensure_sample_source(db, invite.org_id)
 
     return {"org_id": member.org_id, "role": member.role}

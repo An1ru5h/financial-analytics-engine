@@ -1,5 +1,5 @@
 import pytest
-from app.engine.calculations import FinanceEngine, FinancialAnalysisPlan
+from app.engine.calculations import FinanceEngine, FinancialAnalysisPlan, PlanValidationError
 from app.db.models import Transaction, Budget, Base
 from datetime import date
 from sqlalchemy import create_engine
@@ -46,6 +46,29 @@ def test_variance_execution(db_session):
     top_driver = result["drivers"][0]
     assert top_driver["department"] == "Technology"
     assert top_driver["variance"] == 200.0
+
+@pytest.mark.parametrize("metric", [None, "budget"])
+def test_waterfall_without_named_metric(db_session, metric):
+    """"Waterfall from Budget to Actuals by department" names no real metric;
+    it must be answered (as expenses vs budget), not rejected."""
+    engine = FinanceEngine(db_session)
+    plan = FinancialAnalysisPlan(metric=metric, analysis="waterfall", comparison="none", group_by=["department"])
+    engine.validate(engine.normalize(plan))
+    result = engine.execute(plan)
+
+    assert plan.metric == "expenses"
+    assert result["start_amount"] == 1300.0
+    assert result["end_amount"] == 1500.0
+    assert result["waterfall_steps"][0]["step"] == "Budget (Starting)"
+    assert result["waterfall_steps"][-1]["step"] == "Actual (Final)"
+
+
+def test_unrelated_question_still_rejected(db_session):
+    engine = FinanceEngine(db_session)
+    plan = engine.normalize(FinancialAnalysisPlan(metric=None, analysis="total"))
+    with pytest.raises(PlanValidationError):
+        engine.validate(plan)
+
 
 def test_aggregate_execution(db_session):
     engine = FinanceEngine(db_session)

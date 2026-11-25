@@ -32,6 +32,7 @@ from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core import egress
 from app.db.session import get_db
 from app.db import models
 
@@ -137,6 +138,7 @@ def _fetch_google_certs(force: bool = False) -> dict:
     global _certs_cache, _certs_fetched_at
     if not force and _certs_cache and (time.time() - _certs_fetched_at) < _CERTS_TTL_SECONDS:
         return _certs_cache
+    egress.check(GOOGLE_CERTS_URL, "sign-in token keys")
     req = urllib.request.Request(GOOGLE_CERTS_URL, headers={"User-Agent": "Sidwell-Backend/1.0"})
     with urllib.request.urlopen(req, timeout=5) as response:
         _certs_cache = json.loads(response.read().decode("utf-8"))

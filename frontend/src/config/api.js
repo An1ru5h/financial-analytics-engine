@@ -10,12 +10,34 @@ export const API_ENDPOINTS = {
   chat: `${API_BASE_URL}/api/chat/message`,
   chatStream: `${API_BASE_URL}/api/chat/stream`,
   history: `${API_BASE_URL}/api/chat/history`,
+  conversations: `${API_BASE_URL}/api/chat/conversations`,
+  conversationById: (id) => `${API_BASE_URL}/api/chat/conversations/${id}`,
 
+  connectors: `${API_BASE_URL}/api/connectors`,
   sources: `${API_BASE_URL}/api/sources`,
   testSource: `${API_BASE_URL}/api/sources/test`,
   sourceById: (id) => `${API_BASE_URL}/api/sources/${id}`,
   sourceTest: (id) => `${API_BASE_URL}/api/sources/${id}/test`,
   sourceTables: (id) => `${API_BASE_URL}/api/sources/${id}/tables`,
+  sourceSchedule: (id) => `${API_BASE_URL}/api/sources/${id}/schedule`,
+  sourceSync: (id) => `${API_BASE_URL}/api/sources/${id}/sync`,
+  sourceWriteEnable: (id) => `${API_BASE_URL}/api/sources/${id}/write-enable`,
+
+  quickbooksConnect: `${API_BASE_URL}/api/sources/quickbooks/connect`,
+
+  activity: `${API_BASE_URL}/api/activity`,
+  workflows: `${API_BASE_URL}/api/workflows`,
+
+  workbenchUpload: `${API_BASE_URL}/api/workbench/upload`,
+  workbenchProfile: (id) => `${API_BASE_URL}/api/workbench/datasets/${id}/profile`,
+  workbenchSuggestJoins: `${API_BASE_URL}/api/workbench/suggest-joins`,
+  workbenchPreview: `${API_BASE_URL}/api/workbench/preview`,
+  workbenchExport: `${API_BASE_URL}/api/workbench/export`,
+  recipes: `${API_BASE_URL}/api/workbench/recipes`,
+  recipeById: (id) => `${API_BASE_URL}/api/workbench/recipes/${id}`,
+  recipeCheck: (id) => `${API_BASE_URL}/api/workbench/recipes/${id}/check`,
+  recipeRun: (id) => `${API_BASE_URL}/api/workbench/recipes/${id}/run`,
+  recipeExport: (id) => `${API_BASE_URL}/api/workbench/recipes/${id}/export`,
 
   uploadDataset: `${API_BASE_URL}/api/ingestion/dataset`,
   datasets: `${API_BASE_URL}/api/datasets`,
@@ -23,21 +45,37 @@ export const API_ENDPOINTS = {
   datasetFields: (id) => `${API_BASE_URL}/api/datasets/${id}/fields`,
   datasetPreview: (id, limit = 50) => `${API_BASE_URL}/api/datasets/${id}/preview?limit=${limit}`,
 
-  clients: `${API_BASE_URL}/api/clients`,
   me: `${API_BASE_URL}/api/me`,
   invites: `${API_BASE_URL}/api/invites`,
   acceptInvite: `${API_BASE_URL}/api/invites/accept`,
 
   health: `${API_BASE_URL}/api/health`,
-};
 
-// The client currently being viewed (a firm's end client — see the Client
-// switcher in App.js). Set once on load/switch; apiFetch/apiUpload attach it
-// to every request from here, so call sites don't each need to thread it in.
-let activeClientId = null;
-export function setActiveClientId(id) {
-  activeClientId = id;
-}
+  // Month-end close (v1/PROBLEM.md)
+  closeSources: `${API_BASE_URL}/api/close/sources`,
+  closePeriods: `${API_BASE_URL}/api/close/periods`,
+  closePeriod: (id) => `${API_BASE_URL}/api/close/periods/${id}`,
+  closeRun: (id) => `${API_BASE_URL}/api/close/periods/${id}/run`,
+  closeApprove: (id) => `${API_BASE_URL}/api/close/periods/${id}/approve`,
+  closeReopen: (id) => `${API_BASE_URL}/api/close/periods/${id}/reopen`,
+  closeEvidence: (id) => `${API_BASE_URL}/api/close/periods/${id}/evidence`,
+  closeException: (id) => `${API_BASE_URL}/api/close/exceptions/${id}`,
+  closeVariance: (id) => `${API_BASE_URL}/api/close/variances/${id}`,
+  closeInput: (id, kind) => `${API_BASE_URL}/api/close/periods/${id}/inputs/${kind}`,
+  closeBudgetTemplate: (id) => `${API_BASE_URL}/api/close/periods/${id}/inputs/budget/template`,
+  closeLedgerFileCreate: `${API_BASE_URL}/api/close/ledgers/file`,
+  closeLedgerFiles: (id) => `${API_BASE_URL}/api/close/ledgers/${id}/files`,
+  closeLedgerUpload: (id, kind) => `${API_BASE_URL}/api/close/ledgers/${id}/files/${kind}`,
+  closeLedgerFileDelete: (id, fileId) => `${API_BASE_URL}/api/close/ledgers/${id}/files/${fileId}`,
+  closeLedgerTemplate: (kind) => `${API_BASE_URL}/api/close/ledgers/templates/${kind}`,
+  closeNetsuite: `${API_BASE_URL}/api/close/ledgers/netsuite`,
+  closePolicy: `${API_BASE_URL}/api/close/policy`,
+
+  // Public API keys (owners) and the API's own reference docs
+  apiKeys: `${API_BASE_URL}/api/api-keys`,
+  apiKeyById: (id) => `${API_BASE_URL}/api/api-keys/${id}`,
+  publicApiDocs: `${API_BASE_URL}/v1/docs`,
+};
 
 /** Raised when the request never reached the server (offline, DNS, CORS, backend down). */
 function networkError() {
@@ -61,7 +99,6 @@ export async function apiFetch(url, { method = 'GET', body, headers = {} } = {})
       headers: {
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...(activeClientId ? { 'X-Client-Id': String(activeClientId) } : {}),
         ...headers,
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -78,11 +115,48 @@ export async function apiFetch(url, { method = 'GET', body, headers = {} } = {})
   }
   if (!res.ok) {
     const detail = (data && data.detail) || res.statusText || 'Request failed';
-    const err = new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
+    const message = typeof detail === 'string' ? detail : (detail && detail.message) || JSON.stringify(detail);
+    const err = new Error(message);
     err.status = res.status;
+    err.detail = detail; // structured detail, e.g. a recipe's input changes
     throw err;
   }
   return data;
+}
+
+/** POST JSON (or GET, when body is undefined) and save the binary response (CSV/XLSX) as a download. */
+export async function apiDownload(url, body, fallbackName = 'sidwell-output') {
+  const token = await getIdToken();
+  let res;
+  try {
+    res = await fetch(url, body === undefined
+      ? { method: 'GET', headers: token ? { Authorization: `Bearer ${token}` } : {} }
+      : {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify(body),
+      });
+  } catch {
+    throw networkError();
+  }
+  if (!res.ok) {
+    let detail = res.statusText;
+    try { detail = (await res.json()).detail || detail; } catch { /* not JSON */ }
+    const err = new Error(typeof detail === 'string' ? detail : detail.message || 'Download failed');
+    err.status = res.status;
+    err.detail = detail;
+    throw err;
+  }
+  const blob = await res.blob();
+  const match = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = match ? match[1] : fallbackName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  return { reconciliation: res.headers.get('X-Sidwell-Reconciliation') };
 }
 
 /** multipart/form-data upload with the Firebase token attached. */
@@ -92,10 +166,7 @@ export async function apiUpload(url, formData) {
   try {
     res = await fetch(url, {
       method: 'POST',
-      headers: {
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...(activeClientId ? { 'X-Client-Id': String(activeClientId) } : {}),
-      },
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
       body: formData,
     });
   } catch {

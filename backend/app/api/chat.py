@@ -1,6 +1,7 @@
 import json
 import asyncio
 import logging
+from datetime import datetime
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -11,7 +12,6 @@ from sqlalchemy.orm import Session
 from app.db import models
 from app.db.session import get_db
 from app.core.auth import get_current_user
-from app.core.client_scope import get_current_client_id
 from app.core.config import settings
 from app.core.rate_limit import check_rate_limit
 from app.engine.orchestrator import Orchestrator
@@ -39,18 +39,43 @@ class ChatRequest(BaseModel):
         return v
 
 
-def _persist(db: Session, user: models.User, client_id: int, req: ChatRequest, result: dict):
+def _persist(db: Session, user: models.User, req: ChatRequest, result: dict):
     try:
+        now = datetime.utcnow()
+        # Ensure or touch conversation metadata
+        conv = (
+            db.query(models.Conversation)
+            .filter(
+                models.Conversation.id == req.session_id,
+                models.Conversation.org_id == user.org_id,
+            )
+            .first()
+        )
+        if not conv:
+            title = req.message.strip().replace("\n", " ")[:60] or "New Analysis"
+            conv = models.Conversation(
+                id=req.session_id,
+                org_id=user.org_id,
+                user_id=user.id,
+                title=title,
+                is_archived=False,
+                created_at=now,
+                updated_at=now,
+            )
+            db.add(conv)
+        else:
+            conv.updated_at = now
+
         db.add(
             models.ChatMessageRow(
-                org_id=user.org_id, client_id=client_id, user_id=user.id, session_id=req.session_id,
-                role="user", content=req.message,
+                org_id=user.org_id, user_id=user.id, session_id=req.session_id,
+                role="user", content=req.message, created_at=now,
             )
         )
         db.add(
             models.ChatMessageRow(
-                org_id=user.org_id, client_id=client_id, user_id=user.id, session_id=req.session_id,
-                role="assistant", content=result.get("text", ""),
+                org_id=user.org_id, user_id=user.id, session_id=req.session_id,
+                role="assistant", content=result.get("text", ""), created_at=now,
                 payload_json={
                     "data": result.get("data"),
                     "plan": result.get("plan"),
@@ -71,12 +96,11 @@ def send_message(
     req: ChatRequest,
     db: Session = Depends(get_db),
     user: models.User = Depends(get_current_user),
-    client_id: int = Depends(get_current_client_id),
 ):
     check_rate_limit(f"chat:{user.org_id}", settings.CHAT_RATE_LIMIT_PER_MINUTE)
 
     try:
-        ctx = get_dataset_context(db, user.org_id, client_id, req.dataset_id)
+        ctx = get_dataset_context(db, user.org_id, req.dataset_id)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
@@ -86,7 +110,7 @@ def send_message(
         logger.exception("Chat orchestration failed for org_id=%s dataset_id=%s", user.org_id, req.dataset_id)
         raise HTTPException(status_code=502, detail="Analysis failed — please try again in a moment.")
 
-    _persist(db, user, client_id, req, result)
+    _persist(db, user, req, result)
     return result
 
 
@@ -95,12 +119,11 @@ async def stream_message(
     req: ChatRequest,
     db: Session = Depends(get_db),
     user: models.User = Depends(get_current_user),
-    client_id: int = Depends(get_current_client_id),
 ):
     check_rate_limit(f"chat:{user.org_id}", settings.CHAT_RATE_LIMIT_PER_MINUTE)
 
     try:
-        ctx = get_dataset_context(db, user.org_id, client_id, req.dataset_id)
+        ctx = get_dataset_context(db, user.org_id, req.dataset_id)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
@@ -110,7 +133,7 @@ async def stream_message(
         logger.exception("Chat orchestration failed for org_id=%s dataset_id=%s", user.org_id, req.dataset_id)
         raise HTTPException(status_code=502, detail="Analysis failed — please try again in a moment.")
 
-    _persist(db, user, client_id, req, result)
+    _persist(db, user, req, result)
 
     async def event_generator():
         text = result.get("text", "")
@@ -139,11 +162,8 @@ def get_history(
     limit: int = 100,
     db: Session = Depends(get_db),
     user: models.User = Depends(get_current_user),
-    client_id: int = Depends(get_current_client_id),
 ):
-    q = db.query(models.ChatMessageRow).filter(
-        models.ChatMessageRow.org_id == user.org_id, models.ChatMessageRow.client_id == client_id
-    )
+    q = db.query(models.ChatMessageRow).filter(models.ChatMessageRow.org_id == user.org_id)
     if session_id:
         q = q.filter(models.ChatMessageRow.session_id == session_id)
     rows = q.order_by(models.ChatMessageRow.id.desc()).limit(min(limit, 500)).all()
@@ -159,3 +179,157 @@ def get_history(
         }
         for r in rows
     ]
+
+
+class CreateConversationRequest(BaseModel):
+    id: str = Field(..., min_length=1, max_length=128)
+    title: Optional[str] = Field(default="New Analysis", max_length=200)
+
+
+class UpdateConversationRequest(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=200)
+    is_archived: Optional[bool] = None
+
+
+@router.get("/conversations")
+def list_conversations(
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+):
+    convs = (
+        db.query(models.Conversation)
+        .filter(models.Conversation.org_id == user.org_id)
+        .order_by(models.Conversation.updated_at.desc())
+        .all()
+    )
+    return [
+        {
+            "id": c.id,
+            "title": c.title,
+            "is_archived": c.is_archived,
+            "created_at": c.created_at.isoformat() if c.created_at else None,
+            "updated_at": c.updated_at.isoformat() if c.updated_at else None,
+        }
+        for c in convs
+    ]
+
+
+@router.post("/conversations")
+def create_conversation(
+    req: CreateConversationRequest,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+):
+    now = datetime.utcnow()
+    conv = (
+        db.query(models.Conversation)
+        .filter(
+            models.Conversation.id == req.id,
+            models.Conversation.org_id == user.org_id,
+        )
+        .first()
+    )
+    if not conv:
+        conv = models.Conversation(
+            id=req.id,
+            org_id=user.org_id,
+            user_id=user.id,
+            title=(req.title or "New Analysis").strip(),
+            is_archived=False,
+            created_at=now,
+            updated_at=now,
+        )
+        db.add(conv)
+        db.commit()
+        db.refresh(conv)
+    return {
+        "id": conv.id,
+        "title": conv.title,
+        "is_archived": conv.is_archived,
+        "created_at": conv.created_at.isoformat() if conv.created_at else None,
+        "updated_at": conv.updated_at.isoformat() if conv.updated_at else None,
+    }
+
+
+@router.patch("/conversations/{session_id}")
+def update_conversation(
+    session_id: str,
+    req: UpdateConversationRequest,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+):
+    conv = (
+        db.query(models.Conversation)
+        .filter(
+            models.Conversation.id == session_id,
+            models.Conversation.org_id == user.org_id,
+        )
+        .first()
+    )
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+    if req.title is not None:
+        title = req.title.strip()
+        if not title:
+            raise HTTPException(status_code=400, detail="Title cannot be blank")
+        conv.title = title
+
+    if req.is_archived is not None:
+        conv.is_archived = req.is_archived
+
+    conv.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(conv)
+    return {
+        "id": conv.id,
+        "title": conv.title,
+        "is_archived": conv.is_archived,
+        "created_at": conv.created_at.isoformat() if conv.created_at else None,
+        "updated_at": conv.updated_at.isoformat() if conv.updated_at else None,
+    }
+
+
+@router.delete("/conversations")
+def delete_all_conversations(
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+):
+    # Every message in the org goes too, including legacy rows that predate the
+    # conversations table — otherwise the frontend would rebuild chats from them.
+    messages_deleted = db.query(models.ChatMessageRow).filter(
+        models.ChatMessageRow.org_id == user.org_id,
+    ).delete(synchronize_session=False)
+
+    conversations_deleted = db.query(models.Conversation).filter(
+        models.Conversation.org_id == user.org_id,
+    ).delete(synchronize_session=False)
+
+    db.commit()
+    return {
+        "status": "deleted",
+        "conversations": conversations_deleted,
+        "messages": messages_deleted,
+    }
+
+
+@router.delete("/conversations/{session_id}")
+def delete_conversation(
+    session_id: str,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+):
+    # Delete associated chat messages
+    db.query(models.ChatMessageRow).filter(
+        models.ChatMessageRow.session_id == session_id,
+        models.ChatMessageRow.org_id == user.org_id,
+    ).delete(synchronize_session=False)
+
+    # Delete conversation row
+    db.query(models.Conversation).filter(
+        models.Conversation.id == session_id,
+        models.Conversation.org_id == user.org_id,
+    ).delete(synchronize_session=False)
+
+    db.commit()
+    return {"status": "deleted", "id": session_id}

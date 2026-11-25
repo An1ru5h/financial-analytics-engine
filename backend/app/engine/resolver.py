@@ -72,25 +72,15 @@ class DatasetContext:
         )
 
 
-def ensure_sample_source(db: Session, org_id: int, client_id: int) -> models.DataSource:
-    """Auto-provisions the built-in sample DataSource + datasets, scoped to a
-    single client — every client gets its own copy of the sample metadata
-    (the underlying physical sample tables are still shared/org-wide, which
-    is a pre-existing characteristic of the legacy sample data, unrelated to
-    per-client isolation of real connected sources)."""
+def ensure_sample_source(db: Session, org_id: int) -> models.DataSource:
     src = (
         db.query(models.DataSource)
-        .filter(
-            models.DataSource.org_id == org_id,
-            models.DataSource.client_id == client_id,
-            models.DataSource.kind == "sample",
-        )
+        .filter(models.DataSource.org_id == org_id, models.DataSource.kind == "sample")
         .first()
     )
     if src is None:
         src = models.DataSource(
             org_id=org_id,
-            client_id=client_id,
             name=SAMPLE_SOURCE_NAME,
             kind="sample",
             config_json={},
@@ -104,7 +94,6 @@ def ensure_sample_source(db: Session, org_id: int, client_id: int) -> models.Dat
             db.query(models.Dataset)
             .filter(
                 models.Dataset.org_id == org_id,
-                models.Dataset.client_id == client_id,
                 models.Dataset.data_source_id == src.id,
                 models.Dataset.physical_name == physical,
             )
@@ -113,7 +102,6 @@ def ensure_sample_source(db: Session, org_id: int, client_id: int) -> models.Dat
         if ds is None:
             ds = models.Dataset(
                 org_id=org_id,
-                client_id=client_id,
                 data_source_id=src.id,
                 physical_name=physical,
                 display_name=_DISPLAY_NAMES.get(physical, physical.replace("_", " ").title()),
@@ -136,14 +124,13 @@ def ensure_sample_source(db: Session, org_id: int, client_id: int) -> models.Dat
     return src
 
 
-def default_dataset(db: Session, org_id: int, client_id: int) -> models.Dataset:
-    ensure_sample_source(db, org_id, client_id)
+def default_dataset(db: Session, org_id: int) -> models.Dataset:
+    ensure_sample_source(db, org_id)
     return (
         db.query(models.Dataset)
         .join(models.DataSource, models.Dataset.data_source_id == models.DataSource.id)
         .filter(
             models.Dataset.org_id == org_id,
-            models.Dataset.client_id == client_id,
             models.DataSource.kind == "sample",
             models.Dataset.physical_name == "transactions",
         )
@@ -152,22 +139,18 @@ def default_dataset(db: Session, org_id: int, client_id: int) -> models.Dataset:
 
 
 def get_dataset_context(
-    db: Session, org_id: int, client_id: int, dataset_id: Optional[int]
+    db: Session, org_id: int, dataset_id: Optional[int]
 ) -> DatasetContext:
     if dataset_id is None:
-        dataset = default_dataset(db, org_id, client_id)
+        dataset = default_dataset(db, org_id)
     else:
         dataset = (
             db.query(models.Dataset)
-            .filter(
-                models.Dataset.id == dataset_id,
-                models.Dataset.org_id == org_id,
-                models.Dataset.client_id == client_id,
-            )
+            .filter(models.Dataset.id == dataset_id, models.Dataset.org_id == org_id)
             .first()
         )
         if dataset is None:
-            raise ValueError(f"Dataset {dataset_id} not found for this client.")
+            raise ValueError(f"Dataset {dataset_id} not found for this organization.")
 
     data_source = db.get(models.DataSource, dataset.data_source_id)
     connector = get_connector(data_source)

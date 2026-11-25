@@ -1,25 +1,47 @@
-FROM python:3.11-slim
+# Sidwell API. One image for Sidwell's hosted service and for a customer's
+# own environment; settings decide the difference (docs/deployment/).
+#
+#   API replicas:   docker run sidwell-api
+#   worker (1):     docker run -e SCHEDULER_ENABLED=true sidwell-api
+#   migrations:     docker run sidwell-api migrate        (a release job)
 
+# --- build: compile wheels with the toolchain, which the final image never gets
+FROM python:3.11-slim AS build
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /build
+COPY requirements.txt .
+RUN pip wheel --wheel-dir /wheels -r requirements.txt
+
+# --- runtime ---------------------------------------------------------------------
+FROM python:3.11-slim
+ARG SIDWELL_BUILD=local
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PORT=8080
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PORT=8080 \
+    SIDWELL_BUILD=${SIDWELL_BUILD} \
+    # The hosted service migrates on start (one instance); a customer install
+    # sets this to false and runs `migrate` as a release job instead.
+    RUN_MIGRATIONS_ON_START=true \
+    WEB_CONCURRENCY=2
+
+RUN groupadd --system --gid 10001 sidwell \
+    && useradd --system --uid 10001 --gid sidwell --home-dir /app --shell /usr/sbin/nologin sidwell
 
 WORKDIR /app
+COPY --from=build /wheels /wheels
+RUN pip install --no-cache-dir --no-index --find-links=/wheels /wheels/* && rm -rf /wheels
 
-# Install system dependencies if needed
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    && rm -rf /var/lib/apt/lists/*
+COPY --chown=sidwell:sidwell . .
+RUN chmod +x /app/docker-entrypoint.sh
 
-# Copy and install python dependencies
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-
-# Copy application source code
-COPY . .
-
-# Expose container port
+USER 10001:10001
 EXPOSE 8080
 
-# Run pending migrations, then start Uvicorn
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD python -c "import os,urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\",\"8080\")}/api/health/live', timeout=4)" || exit 1
+
+ENTRYPOINT ["/app/docker-entrypoint.sh"]
+CMD ["serve"]

@@ -17,4 +17,9 @@ openpyxl>=3.1.2
 requests>=2.31.0
 httpx>=0.25.0
 firebase-admin>=6.2.0
+mcp>=2.0.0,<3.0.0
+apscheduler>=3.10.4,<4.0.0
+# IANA timezones for workflow schedules and reporting periods (the slim
+# Docker image has no system zoneinfo).
+tzdata>=2024.1
 pytest>=7.4.0

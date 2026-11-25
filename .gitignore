@@ -46,3 +46,6 @@ skills-lock.json
 .DS_Store
 Thumbs.db
 
+
+# Private-install pilot: secret files and filled-in settings never leave the host.
+deploy/private/secrets/

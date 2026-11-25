@@ -2,7 +2,7 @@ import React, { useState, memo } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
-function ChatMessage({ message, isMobile = false, datasetLabel, orgName, clientName }) {
+function ChatMessage({ message, isMobile = false, datasetLabel, orgName }) {
   const isUser = message.role === 'user';
   const [showEvidence, setShowEvidence] = useState(false);
   const [viewMode, setViewMode] = useState('chart'); // 'chart' or 'table'
@@ -115,7 +115,6 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName, clientN
   </div>
   <div class="context">
     ${orgName ? `<span><b>Firm:</b> ${escapeHtml(orgName)}</span>` : ''}
-    ${clientName ? `<span><b>Client:</b> ${escapeHtml(clientName)}</span>` : ''}
     ${datasetLabel ? `<span><b>Dataset:</b> ${escapeHtml(datasetLabel)}</span>` : ''}
     <span><b>Warehouse:</b> ${escapeHtml(warehouse)}</span>
   </div>

@@ -4,7 +4,7 @@ import logging
 import datetime
 import uuid
 from dotenv import load_dotenv
-from openai import OpenAI
+from app.core import llm
 from typing import Optional
 from sqlalchemy.orm import Session
 
@@ -12,20 +12,16 @@ from app.engine.calculations import FinanceEngine, FinancialAnalysisPlan, PlanVa
 from app.engine.executor import QueryExecutor, PlanValidationError
 from app.engine.planner import generate_plan
 from app.engine.resolver import DatasetContext
+from app.engine.sidwell_prompt import build_system_prompt
+from app.db import models
 
 # Load environment variables from .env
 load_dotenv()
 
-# OpenRouter Setup via OpenAI SDK. An explicit timeout keeps a hung upstream
-# from tying up a request/worker thread indefinitely (SDK default is 10 min).
-client = OpenAI(
-    api_key=os.getenv("OPENROUTER_API_KEY", "mock-key-for-now"),
-    base_url="https://openrouter.ai/api/v1",
-    timeout=30.0,
-    max_retries=1,
-)
-
-EXPLAINER_MODEL = os.getenv("SIDWELL_EXPLAINER_MODEL", "openai/gpt-4o-mini")
+# The AI model client and model names come from the one gateway
+# (app/core/llm.py): OpenRouter, a customer-hosted model, Azure OpenAI or off.
+client = llm.client
+EXPLAINER_MODEL = llm.EXPLAINER_MODEL
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +83,9 @@ class Orchestrator:
             }
 
         data = result["data"]
-        explanation = self._explain(question, plan.model_dump(), data, ctx.dataset.display_name)
+        explanation = self._explain(
+            question, plan.model_dump(), data, ctx.dataset.display_name, ctx.data_source
+        )
         return {
             "text": explanation + fallback_note,
             "data": data,
@@ -119,7 +117,7 @@ class Orchestrator:
 
     def generate_query_plan(self, question: str) -> FinancialAnalysisPlan:
         response = client.beta.chat.completions.parse(
-            model=os.getenv("SIDWELL_PLANNER_MODEL", "meta-llama/llama-3.1-8b-instruct"),
+            model=llm.PLANNER_MODEL,
             messages=[
                 {
                     "role": "system",
@@ -138,7 +136,7 @@ Rules:
 - Filters: ONLY create filters when a specific entity is requested (e.g. department='Marketing' or region='US'). Do NOT add filters with empty or null values. Use the entity name exactly as the user wrote it — do not normalize or guess a different one.
 - When the user asks 'by department' or 'breakdown by category', use group_by, NOT filters.
 - When the user asks for a 'trend' or 'monthly trend' or 'spending over time', set analysis='trend' and group_by=['month'].
-- If the user asks about a 'waterfall' or 'bridge' or walk from budget to actuals, set analysis='waterfall', comparison='budget', and set appropriate group_by (default to ['department']).
+- If the user asks about a 'waterfall' or 'bridge' or walk from budget to actuals, set analysis='waterfall', metric='expenses' (or 'revenue' if they say so), comparison='budget', and set appropriate group_by (default to ['department']).
 - If the user asks about 'missing data', 'unposted entries', 'anomalies', or 'risks', set analysis='completeness', comparison='budget', and set appropriate group_by (default to ['department']).
 - If the user asks about variance or why expenses are over budget, set analysis='variance', comparison='budget', and set appropriate group_by (default to ['department']).
 - Only set `period` when the user asks for a specific timeframe; use ISO dates
@@ -156,6 +154,7 @@ Rules:
         try:
             plan = self.generate_query_plan(question)
             try:
+                self.engine.normalize(plan)
                 self.engine.validate(plan)
             except LegacyPlanValidationError as e:
                 return {
@@ -165,7 +164,10 @@ Rules:
                     "evidence": "Plan rejected before execution — the question didn't map to this dataset.",
                 }
             data = self.engine.execute(plan)
-            explanation = self._explain(question, plan.model_dump_json(), data, "Sample Data")
+            explanation = self._explain(
+                question, plan.model_dump_json(), data, "Sample Data",
+                ctx.data_source if ctx else None,
+            )
 
             pushdown_sql = _describe_legacy_sql(plan)
             query_trace_id = f"SMPL-{uuid.uuid4().hex[:8].upper()}"
@@ -186,6 +188,12 @@ Rules:
                 },
                 "evidence": f"Executed a {plan.analysis or 'total'} analysis on the sample dataset.",
             }
+        except llm.LLMUnavailable as e:
+            return {
+                "text": f"Questions in plain English need the AI model, and it isn't available here: {e}",
+                "data": {},
+                "evidence": "No AI model configured; nothing was run.",
+            }
         except Exception as e:
             err_str = str(e).lower()
             if any(k in err_str for k in ("api_key", "mock-key", "not_found", "not found", "decommissioned", "403", "404")):
@@ -204,29 +212,30 @@ Rules:
     # ------------------------------------------------------------------
     # Shared explanation step
     # ------------------------------------------------------------------
-    def _explain(self, question: str, plan_repr, data, dataset_label: str) -> str:
+    def _explain(
+        self,
+        question: str,
+        plan_repr,
+        data,
+        dataset_label: str,
+        data_source: Optional[models.DataSource] = None,
+    ) -> str:
         plan_str = plan_repr if isinstance(plan_repr, str) else json.dumps(plan_repr)
-        explanation_prompt = f"""
-        You are Sidwell, an enterprise AI data-intelligence analyst helping a finance or advisory firm
-        analyze a client company's data on behalf of that client's CFO and executive team.
-        Analyze the user's question using the provided deterministic query results.
+        user_content = f"""{question}
 
-        Dataset: {dataset_label}
-        User's Question: {question}
-        Analysis Plan Generated: {plan_str}
-        Data Results: {json.dumps(data, default=str)}
+Dataset: {dataset_label}
+Analysis Plan: {plan_str}
+Data Results: {json.dumps(data, default=str)}
 
-        Response Structure (Executive Decision Grade):
-        1. **Executive Summary & Key Drivers**: 2-3 concise bullets on what moved and the primary root causes (bold key figures and percentages).
-        2. **Audit & Data Grounding**: One sentence confirming the exact source numbers and mathematical verification. If the Analysis Plan has a `period`, state the exact date range the figures cover — a reader must never have to guess whether a number is for a specific window or all available data.
-        3. **Actionable Recommendation / Next Investigation**: 1-2 concrete, high-impact recommendations or a specific drill-down.
-
-        Keep it executive-ready and free of filler. Do not paste raw JSON or full tables (the UI renders charts/tables separately).
-        """
+If the Analysis Plan has a `period`, state the exact date range the figures cover."""
         try:
+            system_prompt = build_system_prompt(self.db, data_source, dataset_label)
             res = client.chat.completions.create(
                 model=EXPLAINER_MODEL,
-                messages=[{"role": "user", "content": explanation_prompt}],
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_content},
+                ],
             )
             return res.choices[0].message.content
         except Exception as e:

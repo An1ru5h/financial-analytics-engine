@@ -75,19 +75,6 @@ def make_org_owner(db_session):
 
 
 @pytest.fixture
-def make_client_row(db_session):
-    """Factory: creates a Client row under the given org."""
-    def _factory(org_id, name="Test Client"):
-        c = models.Client(org_id=org_id, name=name)
-        db_session.add(c)
-        db_session.commit()
-        db_session.refresh(c)
-        return c
-
-    return _factory
-
-
-@pytest.fixture
 def authed_client():
     """Factory: authed_client(user_row) -> TestClient authenticated as that
     ORM User row (bypasses real Firebase token verification)."""

@@ -1,0 +1,189 @@
+"""The actual work of one scheduled pull: read a table from a customer
+SourceConnector and land it in a staging table in the app-state DB, then
+register/refresh a Dataset for it so it's queryable like any other source.
+
+Kept separate from app/tasks/scheduler.py (the APScheduler wiring) so the
+pull itself can be unit-tested by calling run_pull() directly -- no
+scheduler thread involved.
+
+Read-only: this only ever pulls FROM the customer source INTO app storage.
+No write-back to the source is implemented.
+"""
+import logging
+import time
+from datetime import datetime, timedelta
+
+import pandas as pd
+
+from app.connectors.base import normalize_type
+from app.connectors.catalog import STATUS_AUTH_REQUIRED, classify_failure, redact_secrets, spec_for_kind
+from app.connectors.factory import get_connector
+from app.db import models
+from app.db.session import SessionLocal
+from app.db.session import engine as app_engine
+from app.ingestion.loader import sanitize_identifier
+
+logger = logging.getLogger("sidwell.tasks.pull")
+
+FREQUENCIES = {
+    "hourly": timedelta(hours=1),
+    "daily": timedelta(days=1),
+    "weekly": timedelta(weeks=1),
+}
+
+MAX_RETRIES = 3
+RETRY_BACKOFF_SECONDS = 5  # linear backoff: 5s, 10s between attempts
+# Auto-pause (is_active=False) once a schedule has failed this many runs in a
+# row, rather than retrying a permanently broken source forever.
+MAX_CONSECUTIVE_FAILURES = 5
+
+
+def staging_table_name(org_id: int, data_source_id: int, table_name: str) -> str:
+    return f"staging_{org_id}_{data_source_id}_{sanitize_identifier(table_name)}"[:63]
+
+
+def _read_with_retries(connector, table_name: str):
+    last_exc: Exception = RuntimeError("no attempt made")
+    for attempt in range(1, MAX_RETRIES + 1):
+        try:
+            return connector.read_table(table_name)
+        except Exception as e:
+            last_exc = e
+            logger.warning(
+                "Pull attempt %d/%d for table %r failed: %s: %s",
+                attempt, MAX_RETRIES, table_name, type(e).__name__, e,
+            )
+            if attempt < MAX_RETRIES:
+                time.sleep(RETRY_BACKOFF_SECONDS * attempt)
+    raise last_exc
+
+
+def _upsert_staging_dataset(db, pull: models.ScheduledPull, physical_name: str, columns: list) -> None:
+    """Find-or-create the Dataset for this staging table and replace its
+    Fields to match the columns just pulled. Schema drift is handled by
+    recreating the Field rows, not diffing -- simplest correct behaviour."""
+    from app.api.datasets import _default_role  # local import: avoids a module-load cycle
+
+    ds = (
+        db.query(models.Dataset)
+        .filter(
+            models.Dataset.org_id == pull.org_id,
+            models.Dataset.data_source_id == pull.data_source_id,
+            models.Dataset.physical_name == physical_name,
+        )
+        .first()
+    )
+    if ds is None:
+        ds = models.Dataset(
+            org_id=pull.org_id,
+            data_source_id=pull.data_source_id,
+            physical_name=physical_name,
+            display_name=f"{pull.table_name} (scheduled)",
+            kind="staging",
+        )
+        db.add(ds)
+        db.flush()
+    else:
+        for f in list(ds.fields):
+            db.delete(f)
+        db.flush()
+
+    ds.schema_snapshot_json = {"columns": columns}
+    for c in columns:
+        db.add(
+            models.Field(
+                dataset_id=ds.id,
+                name=c["name"],
+                data_type=c["type"],
+                semantic_role=_default_role(c["name"], c["type"]),
+                display_name=c["name"].replace("_", " ").title(),
+            )
+        )
+
+
+def run_pull(pull_id: int, manual: bool = False) -> None:
+    """Execute one scheduled pull end to end. Opens and closes its own DB
+    session -- safe to call directly (tests, a manual trigger) or from the
+    scheduler's worker thread. `manual=True` ("Sync now") also runs a paused
+    schedule, without resuming it."""
+    db = SessionLocal()
+    try:
+        pull = db.query(models.ScheduledPull).filter(models.ScheduledPull.id == pull_id).first()
+        if pull is None or (not pull.is_active and not manual):
+            return  # deleted or paused since the job was scheduled
+
+        now = datetime.utcnow()
+        synced_rows = None
+        try:
+            connector = get_connector(pull.data_source)
+            df = _read_with_retries(connector, pull.table_name)
+            physical_name = staging_table_name(pull.org_id, pull.data_source_id, pull.table_name)
+            # df.to_pandas() would pull in pyarrow (not otherwise a dependency
+            # here) just for this conversion; to_dicts() stays pure-Python.
+            # Passing `columns=` explicitly keeps an empty source table from
+            # losing its column names in the conversion.
+            pdf = pd.DataFrame(df.to_dicts(), columns=df.columns)
+            pdf.to_sql(physical_name, app_engine, if_exists="replace", index=False)
+            columns = [
+                {"name": col, "type": normalize_type(str(dtype))}
+                for col, dtype in zip(pdf.columns, pdf.dtypes)
+            ]
+            _upsert_staging_dataset(db, pull, physical_name, columns)
+
+            pull.staging_table_name = physical_name
+            synced_rows = len(pdf)
+            pull.last_status = "success"
+            pull.last_error = None
+            pull.consecutive_failures = 0
+        except Exception as e:
+            message = redact_secrets(str(e)) or type(e).__name__
+            logger.error("Scheduled pull %d failed: %s: %s", pull_id, type(e).__name__, message)
+            pull.last_status = "error"
+            pull.last_error = message[:2000]
+            pull.consecutive_failures += 1
+            # Rejected credentials won't fix themselves on retry -- surface
+            # that on the connection so the user is prompted to re-authenticate.
+            if classify_failure(message) == STATUS_AUTH_REQUIRED and pull.data_source is not None:
+                pull.data_source.status = STATUS_AUTH_REQUIRED
+                pull.data_source.status_detail = message[:1000]
+            if pull.consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
+                pull.is_active = False
+                logger.warning(
+                    "Scheduled pull %d auto-paused after %d consecutive failures",
+                    pull_id, pull.consecutive_failures,
+                )
+        finally:
+            pull.last_run = now
+            pull.next_run = now + FREQUENCIES[pull.frequency] if pull.is_active else None
+            _record_sync_activity(db, pull, manual, synced_rows)
+            db.commit()
+        if pull.last_status == "success":
+            try:
+                from app.workflows.triggers import on_source_synced
+
+                on_source_synced(pull.org_id, pull.data_source_id, now)
+            except ImportError:
+                pass
+    finally:
+        db.close()
+
+
+def _record_sync_activity(db, pull, manual: bool, synced_rows) -> None:
+    from app.workflows import activity
+
+    src = pull.data_source
+    name = src.name if src is not None else f"source #{pull.data_source_id}"
+    ok = pull.last_status == "success"
+    activity.record(
+        db,
+        org_id=pull.org_id,
+        event_type="sync_completed" if ok else "sync_failed",
+        result=activity.SUCCESS if ok else activity.FAILURE,
+        actor_type=activity.ACTOR_USER if manual else activity.ACTOR_SYSTEM,
+        data_source_id=pull.data_source_id,
+        connector_id=(spec_for_kind(src.kind).id if src is not None and spec_for_kind(src.kind) else None),
+        summary=(f"Synced {synced_rows:,} rows of '{pull.table_name}' from {name}." if ok
+                 else f"Sync of '{pull.table_name}' from {name} failed: {pull.last_error}"),
+        details={"table": pull.table_name, "staging_table": pull.staging_table_name, "manual": manual,
+                 "consecutive_failures": pull.consecutive_failures, "auto_paused": not pull.is_active and not ok},
+    )

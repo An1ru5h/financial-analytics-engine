@@ -579,3 +579,173 @@ class ApiKey(Base):
     revoked_at = Column(DateTime)
     revoked_by_user_id = Column(Integer, ForeignKey("users.id"))
 
+
+# ---------------------------------------------------------------------------
+# Group consolidation: several legal entities (each closing on its own ledger
+# source) rolled up into one group in a presentation currency.
+# ---------------------------------------------------------------------------
+class ConsolidationGroup(Base):
+    """A group of entities consolidated together, e.g. an AU parent with India,
+    UAE and NZ subsidiaries."""
+
+    __tablename__ = "consolidation_groups"
+
+    id = Column(Integer, primary_key=True, index=True)
+    org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    presentation_currency = Column(String, nullable=False)  # ISO code the group reports in
+    created_by_user_id = Column(Integer, ForeignKey("users.id"))
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    entities = relationship("GroupEntity", back_populates="group", cascade="all, delete-orphan")
+    accounts = relationship("GroupAccount", back_populates="group", cascade="all, delete-orphan")
+
+
+class GroupEntity(Base):
+    """One legal entity in a group, whose books come from a ledger DataSource.
+    parent_entity_id is null for the top parent; ownership_pct is the parent's
+    direct holding."""
+
+    __tablename__ = "group_entities"
+    __table_args__ = (UniqueConstraint("group_id", "code", name="uq_group_entity_code"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    group_id = Column(Integer, ForeignKey("consolidation_groups.id"), nullable=False, index=True)
+    code = Column(String, nullable=False)  # short id used in intercompany matching, e.g. "AU01"
+    name = Column(String, nullable=False)
+    country = Column(String)
+    functional_currency = Column(String, nullable=False)
+    parent_entity_id = Column(Integer, ForeignKey("group_entities.id"))
+    ownership_pct = Column(Float, nullable=False, default=100.0)
+    method = Column(String, nullable=False, default="full")  # full | equity | excluded
+    data_source_id = Column(Integer, ForeignKey("data_sources.id"), index=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    group = relationship("ConsolidationGroup", back_populates="entities")
+
+
+class GroupAccount(Base):
+    """An account on the group's own chart, which every entity's accounts map to."""
+
+    __tablename__ = "group_accounts"
+    __table_args__ = (UniqueConstraint("group_id", "code", name="uq_group_account_code"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    group_id = Column(Integer, ForeignKey("consolidation_groups.id"), nullable=False, index=True)
+    code = Column(String, nullable=False)
+    name = Column(String, nullable=False)
+    account_type = Column(String, nullable=False)  # one of posting_ledger.TYPES
+    # Rate used to translate into the presentation currency. Blank means the
+    # default for the type: closing for balance sheet, average for P&L,
+    # historical for equity.
+    fx_method = Column(String)  # closing | average | historical
+    is_intercompany = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    group = relationship("ConsolidationGroup", back_populates="accounts")
+
+
+class AccountMapping(Base):
+    """Entity account -> group account. A suggestion is never used until a
+    person approves it; the approver is recorded for the evidence pack."""
+
+    __tablename__ = "account_mappings"
+    __table_args__ = (UniqueConstraint("entity_id", "source_account_id", name="uq_account_mapping"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    entity_id = Column(Integer, ForeignKey("group_entities.id"), nullable=False, index=True)
+    source_account_id = Column(String, nullable=False)
+    source_account_name = Column(String)
+    source_account_type = Column(String)
+    group_account_id = Column(Integer, ForeignKey("group_accounts.id"))
+    # For an intercompany account: the other entity in the group it's with.
+    counterparty_entity_id = Column(Integer, ForeignKey("group_entities.id"))
+    status = Column(String, nullable=False, default="suggested")  # suggested | approved | rejected
+    suggested_by = Column(String, nullable=False, default="rule")  # rule | ai | user
+    confidence = Column(Float)
+    reason = Column(Text)
+    updated_by_user_id = Column(Integer, ForeignKey("users.id"))
+    approved_by_user_id = Column(Integer, ForeignKey("users.id"))
+    approved_at = Column(DateTime)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class FxRate(Base):
+    """Rates for one currency in one month, stated as presentation-currency
+    units per 1 unit of `currency` (AUD per INR for an AUD group)."""
+
+    __tablename__ = "fx_rates"
+    __table_args__ = (UniqueConstraint("group_id", "month", "currency", name="uq_fx_rate"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    group_id = Column(Integer, ForeignKey("consolidation_groups.id"), nullable=False, index=True)
+    month = Column(String, nullable=False)  # YYYY-MM
+    currency = Column(String, nullable=False)
+    closing_rate = Column(Float, nullable=False)
+    average_rate = Column(Float, nullable=False)
+    historical_rate = Column(Float)  # for equity; closing is used (and flagged) when missing
+    source = Column(String)  # where the rate came from, e.g. "RBA", "manual"
+    updated_by_user_id = Column(Integer, ForeignKey("users.id"))
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class ConsolidationRun(Base):
+    """One consolidation of a group for a month. result_json holds the
+    translated trial balances, intercompany matches and consolidated TB as
+    computed; snapshot_hash fingerprints the inputs read."""
+
+    __tablename__ = "consolidation_runs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    group_id = Column(Integer, ForeignKey("consolidation_groups.id"), nullable=False, index=True)
+    month = Column(String, nullable=False)
+    status = Column(String, nullable=False, default="draft")  # draft | blocked | approved | superseded
+    result_json = Column(JSON, nullable=False, default=dict)
+    snapshot_hash = Column(String)
+    run_by_user_id = Column(Integer, ForeignKey("users.id"))
+    approved_by_user_id = Column(Integer, ForeignKey("users.id"))
+    approved_at = Column(DateTime)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class EliminationEntry(Base):
+    """A proposed elimination journal. Only approved entries count in the
+    approved consolidated trial balance."""
+
+    __tablename__ = "elimination_entries"
+
+    id = Column(Integer, primary_key=True, index=True)
+    org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    run_id = Column(Integer, ForeignKey("consolidation_runs.id"), nullable=False, index=True)
+    kind = Column(String, nullable=False)  # intercompany
+    description = Column(Text, nullable=False)
+    lines_json = Column(JSON, nullable=False)  # [{group_account_id, code, name, entity_code, debit, credit}]
+    status = Column(String, nullable=False, default="proposed")  # proposed | approved | rejected
+    decided_by_user_id = Column(Integer, ForeignKey("users.id"))
+    decided_at = Column(DateTime)
+    note = Column(Text)
+
+
+class AuditChainEntry(Base):
+    """Append-only, hash-chained record of consolidation decisions. Each row's
+    hash covers its content and the previous row's hash, so editing or deleting
+    any earlier row breaks every hash after it."""
+
+    __tablename__ = "audit_chain"
+    __table_args__ = (UniqueConstraint("org_id", "seq", name="uq_audit_chain_seq"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    seq = Column(Integer, nullable=False)
+    event_type = Column(String, nullable=False)
+    actor_user_id = Column(Integer, ForeignKey("users.id"))
+    payload_json = Column(JSON, nullable=False)
+    created_at = Column(String, nullable=False)  # ISO string, hashed exactly as stored
+    prev_hash = Column(String, nullable=False)
+    hash = Column(String, nullable=False)

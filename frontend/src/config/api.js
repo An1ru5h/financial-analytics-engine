@@ -51,6 +51,24 @@ export const API_ENDPOINTS = {
 
   health: `${API_BASE_URL}/api/health`,
 
+  // Group consolidation
+  consolidationGroups: `${API_BASE_URL}/api/consolidation/groups`,
+  consolidationGroup: (id) => `${API_BASE_URL}/api/consolidation/groups/${id}`,
+  consolidationDemo: `${API_BASE_URL}/api/consolidation/demo`,
+  consolidationMappings: (entityId) => `${API_BASE_URL}/api/consolidation/entities/${entityId}/mappings`,
+  consolidationSuggest: (entityId) => `${API_BASE_URL}/api/consolidation/entities/${entityId}/mappings/suggest`,
+  consolidationApproveMappings: (entityId) => `${API_BASE_URL}/api/consolidation/entities/${entityId}/mappings/approve`,
+  consolidationMapping: (id) => `${API_BASE_URL}/api/consolidation/mappings/${id}`,
+  consolidationRates: (groupId, month) => `${API_BASE_URL}/api/consolidation/groups/${groupId}/rates/${month}`,
+  consolidationRuns: (groupId, month) => `${API_BASE_URL}/api/consolidation/groups/${groupId}/runs${month ? `?month=${month}` : ''}`,
+  consolidationRun: (id) => `${API_BASE_URL}/api/consolidation/runs/${id}`,
+  consolidationElimination: (id) => `${API_BASE_URL}/api/consolidation/eliminations/${id}`,
+  consolidationApprove: (id) => `${API_BASE_URL}/api/consolidation/runs/${id}/approve`,
+  consolidationReopen: (id) => `${API_BASE_URL}/api/consolidation/runs/${id}/reopen`,
+  consolidationDrill: (id, code) => `${API_BASE_URL}/api/consolidation/runs/${id}/drill/${encodeURIComponent(code)}`,
+  consolidationEvidence: (id) => `${API_BASE_URL}/api/consolidation/runs/${id}/evidence`,
+  consolidationAuditVerify: `${API_BASE_URL}/api/consolidation/audit/verify`,
+
   // Month-end close (v1/PROBLEM.md)
   closeSources: `${API_BASE_URL}/api/close/sources`,
   closePeriods: `${API_BASE_URL}/api/close/periods`,

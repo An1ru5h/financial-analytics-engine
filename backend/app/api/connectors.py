@@ -19,6 +19,11 @@ from app.engine.resolver import ensure_sample_source
 router = APIRouter(prefix="/api/connectors", tags=["connectors"])
 
 
+# Not shown on the Connectors page: roadmap cards that can't be connected, and
+# Slack, which isn't part of the finance workflow yet.
+HIDDEN = {s.id for s in CATALOG if s.status == "planned"} | {"slack"}
+
+
 @router.get("")
 def list_connectors(db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     ensure_sample_source(db, user.org_id)
@@ -36,6 +41,8 @@ def list_connectors(db: Session = Depends(get_db), user: models.User = Depends(g
 
     connectors = []
     for spec in CATALOG:
+        if spec.id in HIDDEN and spec.id not in by_connector:
+            continue
         d = spec.as_dict()
         d["connections"] = by_connector.get(spec.id, [])
         connectors.append(d)

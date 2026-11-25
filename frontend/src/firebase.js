@@ -10,7 +10,6 @@ import {
   updateProfile,
   signInWithCustomToken
 } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
 import * as oidc from "./auth/oidc";
 
 // When the backend uses the firm's own sign-in (AUTH_PROVIDER=oidc), every
@@ -33,10 +32,6 @@ export const app = initializeApp(firebaseConfig);
 // Initialize Firebase Authentication
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
-
-// Initialize Firestore Database
-// Using the project's native Firestore instance
-export const db = getFirestore(app, "ai-studio-09b0fb7d-a078-42d1-848b-cf2c0872a816");
 
 
 // Friendly copy for the Firebase Auth error codes users are most likely to hit,

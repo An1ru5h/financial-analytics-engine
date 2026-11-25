@@ -553,7 +553,6 @@ function App() {
             <SuggestedPrompts
               onSelectPrompt={handleSendMessage}
               onOpenWorkflow={handleOpenWorkflow}
-              onBrowseWorkflows={() => handleOpenView('workflows')}
             />
           ) : (
             <div className={isMobileLayout ? 'pb-24' : 'pb-32'}>
@@ -719,9 +718,9 @@ function App() {
                   icon: <><rect x="3" y="4" width="18" height="17" rx="2" /><path d="M3 9h18M8 2v4M16 2v4" /></>,
                 },
                 {
-                  view: 'workflows',
-                  label: 'Workflows',
-                  icon: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><path d="M17.5 14v7M14 17.5h7" /></>,
+                  view: 'consolidation',
+                  label: 'Consolidation',
+                  icon: <><circle cx="6" cy="6" r="3" /><circle cx="18" cy="6" r="3" /><circle cx="12" cy="18" r="3" /><path d="M8 8l3 7M16 8l-3 7" /></>,
                 },
               ].map((item) => (
                 <button
@@ -1000,7 +999,6 @@ function App() {
                 {[
                   { view: 'close', label: 'Monthly close' },
                   { view: 'consolidation', label: 'Consolidation' },
-                  { view: 'workflows', label: 'Workflows' },
                 ].map((item) => (
                   <button
                     key={item.view}

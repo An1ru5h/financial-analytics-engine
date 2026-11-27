@@ -209,17 +209,30 @@ Rules:
                 "evidence": "No AI model configured; nothing was run.",
             }
         except Exception as e:
+            # A model misconfiguration -- a missing or invalid key, or a model
+            # name the provider no longer serves -- used to fall through to a
+            # hardcoded expenses-vs-budget answer tagged "Mock LLM response".
+            # That answered a question nobody asked and put the figures in front
+            # of the user as real, on the one product whose whole promise is that
+            # every number is traceable. An unusable model is now reported as an
+            # unusable model, and nothing is run.
             err_str = str(e).lower()
             if any(k in err_str for k in ("api_key", "mock-key", "not_found", "not found", "decommissioned", "403", "404")):
-                plan = FinancialAnalysisPlan(
-                    metric="expenses", analysis="variance", comparison="budget", group_by=["department"]
-                )
-                data = self.engine.execute(plan)
+                # The provider's message can carry the endpoint and key fragments,
+                # so it goes to the log, never into the answer.
+                logger.error("AI model rejected the request on the sample dataset: %s", e)
                 return {
-                    "text": f"Operating expenses show a variance against budget. (Mock LLM response due to API error: {e})",
-                    "data": data,
-                    "plan": plan.model_dump(),
-                    "evidence": "Executed deterministic variance analysis.",
+                    "text": (
+                        "I couldn't answer that. The AI model this deployment is "
+                        "configured to use rejected the request, which usually means "
+                        "its API key is missing or invalid, or the configured model is "
+                        "no longer available. Nothing was run against your data, and "
+                        "no figures below come from your ledger. Whoever administers "
+                        "this deployment can check which provider and models it uses "
+                        "on the health endpoint."
+                    ),
+                    "data": {},
+                    "evidence": "The AI model rejected the request; no analysis was run.",
                 }
             raise e
 

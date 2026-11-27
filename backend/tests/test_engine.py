@@ -83,3 +83,42 @@ def test_aggregate_execution(db_session):
     assert len(result["breakdown"]) == 1
     assert result["breakdown"][0]["category"] == "Subscriptions"
     assert result["breakdown"][0]["amount"] == 5000.0
+
+
+def test_model_rejection_is_reported_never_faked(db_session, monkeypatch):
+    """A model misconfiguration -- missing/invalid key, or a model the provider
+    no longer serves -- must be reported as such.
+
+    It must never fall back to the hardcoded expenses-vs-budget answer this
+    code used to produce. The fixture above seeds real transactions and
+    budgets, so that fallback returned genuine-looking figures ($1,500 actual
+    vs $1,300 budget) for a question the user never asked, labelled only with
+    a parenthetical "(Mock LLM response ...)". On a product whose promise is
+    that every number is traceable, that is the worst possible failure mode.
+    """
+    from app.engine import orchestrator as orch_module
+
+    def rejected(self, question):
+        raise RuntimeError(
+            "Error code: 404 - {'error': {'message': 'model_not_found', 'code': 404}}"
+        )
+
+    monkeypatch.setattr(orch_module.Orchestrator, "generate_query_plan", rejected)
+
+    out = orch_module.Orchestrator(db_session).execute_and_explain("Why is opex up?")
+
+    # Nothing fabricated: no figures, no invented plan.
+    assert out["data"] == {}
+    assert not out.get("plan")
+
+    # And nothing that reads like an answer to a different question.
+    text = out["text"].lower()
+    assert "mock" not in text
+    assert "operating expenses show a variance" not in text
+    assert "variance against budget" not in text
+
+    # It says what actually happened, and does not leak the provider's message.
+    assert "rejected the request" in text
+    assert "nothing was run against your data" in text
+    assert "model_not_found" not in out["text"]
+    assert "404" not in out["text"]

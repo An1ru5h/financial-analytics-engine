@@ -8,6 +8,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
+from app.connectors.app_table_connector import AppTableConnector
 from app.connectors.base import SourceConnector
 from app.connectors.factory import get_connector
 from app.db import models
@@ -153,5 +154,27 @@ def get_dataset_context(
             raise ValueError(f"Dataset {dataset_id} not found for this organization.")
 
     data_source = db.get(models.DataSource, dataset.data_source_id)
-    connector = get_connector(data_source)
-    return DatasetContext(dataset=dataset, data_source=data_source, connector=connector)
+    return DatasetContext(
+        dataset=dataset, data_source=data_source, connector=_connector_for(dataset, data_source)
+    )
+
+
+def _connector_for(
+    dataset: models.Dataset, data_source: models.DataSource
+) -> SourceConnector:
+    """How to read this dataset's rows.
+
+    A scheduled pull writes its rows into a staging table in the app-state DB
+    (app/tasks/pull.py) but registers the Dataset against the live source they
+    came from. Reading such a dataset through the live source's connector asks
+    that source for a table it has never heard of -- a sqlite/Postgres source
+    raises "no such table", and QuickBooks has no such concept at all -- so the
+    staging copy is read with its own connector.
+
+    `data_source` deliberately stays the live source either way: it is still
+    where the figures came from, which is what the audit trail and the system
+    prompt report.
+    """
+    if dataset.kind == "staging":
+        return AppTableConnector(dataset.physical_name)
+    return get_connector(data_source)

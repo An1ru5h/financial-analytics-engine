@@ -392,3 +392,39 @@ def _patch_get_connector(monkeypatch):
     from app.connectors.sample_connector import SampleConnector
 
     monkeypatch.setattr(sources_module, "get_connector", lambda src: SampleConnector())
+
+
+def test_a_scheduled_pull_dataset_can_actually_be_queried(db_session, scheduled_pull):
+    """The whole point of a scheduled pull is that you can then ask questions
+    of the refreshed data.
+
+    The staging table is written to the app-state DB, but the Dataset is
+    registered against the *live* DataSource, so resolving it through the
+    live source's connector asks that source for a table it has never heard
+    of. test_run_pull_registers_a_queryable_dataset only checks that the
+    Dataset row and its Field names exist -- it never resolves a connector or
+    reads a row, so it passes either way.
+    """
+    from app.engine.resolver import get_dataset_context
+
+    run_pull(scheduled_pull.id)
+    db_session.refresh(scheduled_pull)
+
+    ds = (
+        db_session.query(models.Dataset)
+        .filter(models.Dataset.physical_name == scheduled_pull.staging_table_name)
+        .first()
+    )
+
+    ctx = get_dataset_context(db_session, scheduled_pull.org_id, ds.id)
+
+    # The connector must read the staging copy, not be sent to the live source.
+    assert ctx.connector.test_connection().ok, "the resolved connector cannot see the staging table"
+    rows = ctx.connector.read_table(ds.physical_name)
+    assert len(rows) == 3
+    assert set(rows.columns) == {"id", "name"}
+
+    # The source is still reported as where the data came from -- that is what
+    # the audit trail and the system prompt need.
+    assert ctx.data_source.id == scheduled_pull.data_source_id
+    assert not ctx.is_legacy_financial

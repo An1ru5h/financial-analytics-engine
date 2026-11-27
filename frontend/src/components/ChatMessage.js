@@ -2,7 +2,7 @@ import React, { useState, memo } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
-function ChatMessage({ message, isMobile = false, datasetLabel, orgName }) {
+function ChatMessage({ message, isMobile = false, datasetLabel, orgName, onRetry }) {
   const isUser = message.role === 'user';
   const [showEvidence, setShowEvidence] = useState(false);
   const [viewMode, setViewMode] = useState('chart'); // 'chart' or 'table'
@@ -220,10 +220,56 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName }) {
       <div className="flex-1 min-w-0 pt-0.5">
         {/* Rich Markdown Explanation */}
         <div className={`prose prose-slate max-w-none text-gray-800 mb-5 ${isMobile ? 'text-sm' : 'text-[15px]'} leading-relaxed prose-headings:font-semibold prose-headings:text-gray-900 prose-strong:text-gray-900 prose-strong:font-semibold prose-ul:my-2 prose-li:my-0.5 prose-p:my-2`}>
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>
-            {message.content}
-          </ReactMarkdown>
+          {message.isStreaming ? (
+            /* Plain text until the answer is complete. A half-written markdown
+               table or an unterminated code fence re-lays-out on every token,
+               which reads as flicker rather than as typing. */
+            <p className="whitespace-pre-wrap">
+              {message.content}
+              <span
+                className="inline-block w-[2px] h-[1.05em] ml-0.5 align-text-bottom bg-slate-400 animate-pulse"
+                aria-hidden="true"
+              />
+            </p>
+          ) : (
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>
+              {message.content}
+            </ReactMarkdown>
+          )}
         </div>
+
+        {/* Stopped on purpose. What arrived is real model output, so it stays. */}
+        {message.stopped && !message.error && (
+          <p className="text-xs text-slate-500 -mt-3 mb-5">
+            Stopped. The text above is as far as the explanation got.
+          </p>
+        )}
+
+        {/* A failure must not look like an answer. Before this, a network error
+            became an ordinary grey assistant bubble, indistinguishable from
+            Sidwell having replied. */}
+        {message.error && (
+          <div
+            role="alert"
+            className="mb-5 border border-amber-300 bg-amber-50 rounded-xl p-4 flex flex-wrap items-start justify-between gap-3"
+          >
+            <div className="flex items-start gap-2.5 min-w-0">
+              <svg className="shrink-0 mt-0.5 text-amber-600" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-amber-900">This answer didn't finish</p>
+                <p className="text-xs text-amber-800 mt-0.5 break-words">{message.error.message}</p>
+              </div>
+            </div>
+            {message.error.retryable && onRetry && message.question && (
+              <button
+                onClick={() => onRetry(message.question)}
+                className="shrink-0 text-xs font-semibold text-amber-900 bg-white hover:bg-amber-100 px-3 py-1.5 rounded-lg transition-colors border border-amber-300"
+              >
+                Try again
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Unposted journal entry draft — review surface, not a posting control. */}
         {jeDraft && (
@@ -574,8 +620,13 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName }) {
           </div>
         )}
 
-        {/* Calculation / Evidence Actions & Brief Export — only for real analysis results, not plain text/error replies */}
-        {(message.plan || hasData) && (
+        {/* Calculation / Evidence Actions & Brief Export — only for real analysis results, not plain text/error replies.
+            Withheld while the answer is still arriving: an Executive Brief
+            built from a half-written narrative, or an audit panel shown before
+            its metadata has landed, is exactly the kind of thing this product
+            cannot afford to get wrong. The chart above does render as soon as
+            the figures arrive, because those are final. */}
+        {(message.plan || hasData) && !message.isStreaming && (
         <div className="pt-2 space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             {message.evidence && (

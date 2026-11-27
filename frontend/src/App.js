@@ -18,7 +18,7 @@ import CloseWorkspace from './components/close/CloseWorkspace';
 import ConsolidationWorkspace from './components/consolidation/ConsolidationWorkspace';
 import DocumentLibrary from './components/documents/DocumentLibrary';
 import { onAuthUserChange, completeCustomTokenSignIn } from './firebase';
-import { API_ENDPOINTS, apiFetch } from './config/api';
+import { API_ENDPOINTS, apiFetch, apiStream } from './config/api';
 
 const DEFAULT_USER = {
   uid: 'local-dev-user',
@@ -43,6 +43,9 @@ function App() {
   const [messages, setMessages] = useState([]);
   const [inputValue, setInputValue] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  // Separate from isLoading: a turn can be loading before the stream has
+  // opened, and only an open stream can be stopped.
+  const [canStop, setCanStop] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isHovered, setIsHovered] = useState(false);
   const [currentView, setCurrentView] = useState('chat'); // chat | database | workflows | close
@@ -89,6 +92,7 @@ function App() {
   });
 
   const messagesEndRef = useRef(null);
+  const streamAbortRef = useRef(null);
 
   const loadDatasets = async () => {
     try {
@@ -461,33 +465,159 @@ function App() {
       return updated;
     });
 
-    try {
-      const result = await apiFetch(API_ENDPOINTS.chat, {
-        method: 'POST',
-        body: {
-          message: text,
-          session_id: convId,
-          dataset_id: datasetIdOverride ?? selectedDatasetId ?? undefined,
-        },
+    const requestBody = {
+      message: text,
+      session_id: convId,
+      dataset_id: datasetIdOverride ?? selectedDatasetId ?? undefined,
+    };
+
+    // The answer is built up in a plain object and copied into state. Keeping
+    // the working copy outside React avoids reading stale state on every one
+    // of what may be hundreds of token events.
+    const draft = { role: 'assistant', content: '', isStreaming: true, question: text };
+    let appended = false;
+    let sawAnyEvent = false;
+
+    const sync = () => {
+      setMessages((prev) => {
+        const next = [...prev];
+        if (appended) next[next.length - 1] = { ...draft };
+        else next.push({ ...draft });
+        return next;
       });
+      appended = true;
+    };
 
-      const sidwellMsg = {
-        role: 'assistant',
-        content: result.text,
-        data: result.data,
-        plan: result.plan,
-        pushdown_sql: result.pushdown_sql,
-        audit_metadata: result.audit_metadata,
-        evidence: result.evidence
-      };
+    // ChatMessage is memoised and renders markdown, so a setState per token
+    // would make a long answer crawl. Deltas are batched instead.
+    let pending = '';
+    let flushTimer = null;
+    const flushTokens = () => {
+      if (flushTimer != null) {
+        clearTimeout(flushTimer);
+        flushTimer = null;
+      }
+      if (!pending) return;
+      draft.content += pending;
+      pending = '';
+      sync();
+    };
+    const scheduleFlush = () => {
+      if (flushTimer == null) flushTimer = setTimeout(flushTokens, 50);
+    };
 
-      setMessages(prev => [...prev, sidwellMsg]);
+    const onEvent = (event) => {
+      sawAnyEvent = true;
+      switch (event.type) {
+        case 'stage':
+          draft.stages = [...(draft.stages || []), event];
+          sync();
+          break;
+        case 'plan':
+          draft.plan = event.plan;
+          sync();
+          break;
+        case 'audit':
+          draft.audit_metadata = event.audit_metadata;
+          draft.pushdown_sql = event.pushdown_sql;
+          sync();
+          break;
+        case 'data':
+          // Arrives before the prose, so the chart is on screen while the
+          // explanation is still being written.
+          draft.data = event.data;
+          sync();
+          break;
+        case 'token':
+          pending += event.content;
+          scheduleFlush();
+          break;
+        case 'error':
+          draft.error = {
+            message: event.message || 'Something went wrong.',
+            retryable: event.retryable !== false,
+          };
+          sync();
+          break;
+        case 'done':
+          flushTokens();
+          // done.text is authoritative: it is what the server persisted, so
+          // the accumulated deltas are replaced rather than trusted.
+          if (event.text) draft.content = event.text;
+          if (event.evidence != null) draft.evidence = event.evidence;
+          if (event.data != null) draft.data = event.data;
+          if (event.plan != null) draft.plan = event.plan;
+          if (event.pushdown_sql != null) draft.pushdown_sql = event.pushdown_sql;
+          if (event.audit_metadata != null) draft.audit_metadata = event.audit_metadata;
+          draft.isStreaming = false;
+          sync();
+          break;
+        default:
+          break;
+      }
+    };
+
+    const controller = new AbortController();
+    streamAbortRef.current = controller;
+    setCanStop(true);
+
+    try {
+      await apiStream(API_ENDPOINTS.chatStream, {
+        body: requestBody,
+        onEvent,
+        signal: controller.signal,
+      });
+      flushTokens();
+    } catch (err) {
+      flushTokens();
+      if (err && err.name === 'AbortError') {
+        // Stop was pressed. Whatever arrived is real model output, so it is
+        // kept and labelled rather than thrown away.
+        draft.stopped = true;
+      } else if (!sawAnyEvent) {
+        // Nothing arrived at all, so the stream itself is what failed. Fall
+        // back to the plain endpoint rather than failing in front of someone:
+        // a proxy that buffers SSE, or streaming turned off server-side,
+        // should cost the reader nothing but the typing animation.
+        try {
+          const result = await apiFetch(API_ENDPOINTS.chat, { method: 'POST', body: requestBody });
+          draft.content = result.text;
+          draft.data = result.data;
+          draft.plan = result.plan;
+          draft.pushdown_sql = result.pushdown_sql;
+          draft.audit_metadata = result.audit_metadata;
+          draft.evidence = result.evidence;
+        } catch (fallbackErr) {
+          draft.error = {
+            message: fallbackErr.isNetworkError
+              ? fallbackErr.message
+              : `Sorry, I couldn't complete that request: ${fallbackErr.message}`,
+            retryable: true,
+          };
+        }
+      } else {
+        // It died part-way through. Say so plainly; the figures that already
+        // arrived were computed before the explanation and still stand.
+        draft.error = {
+          message: 'The answer stopped arriving before it was finished.',
+          retryable: true,
+        };
+      }
+    } finally {
+      draft.isStreaming = false;
+      sync();
+      streamAbortRef.current = null;
+      setCanStop(false);
+      setIsLoading(false);
+
+      // Written once, at the end. Saving per token would thrash localStorage.
+      const finished = { ...draft };
       setConversations((prev) => {
         const updated = prev.map((c) =>
           c.id === convId
             ? {
                 ...c,
-                messages: [...(c.messages || []), sidwellMsg],
+                messages: [...(c.messages || []), finished],
                 updated_at: new Date().toISOString(),
               }
             : c
@@ -495,17 +625,24 @@ function App() {
         saveLocalConversations(updated);
         return updated;
       });
-    } catch (err) {
-      let content;
-      if (err.isNetworkError) {
-        content = err.message;
-      } else {
-        content = `Sorry, I couldn't complete that request: ${err.message}`;
-      }
-      setMessages(prev => [...prev, { role: 'assistant', content }]);
-    } finally {
-      setIsLoading(false);
     }
+  };
+
+  const handleStopStreaming = () => {
+    if (streamAbortRef.current) streamAbortRef.current.abort();
+  };
+
+  const handleRetryMessage = (question) => {
+    if (!question || isLoading) return;
+    // Drop the failed turn so a retry does not leave two answers to the same
+    // question sitting next to each other.
+    setMessages((prev) => {
+      const next = [...prev];
+      while (next.length && next[next.length - 1].role === 'assistant') next.pop();
+      if (next.length && next[next.length - 1].role === 'user') next.pop();
+      return next;
+    });
+    handleSendMessage(question);
   };
 
   const handleKeyDown = (e) => {
@@ -564,10 +701,14 @@ function App() {
                   isMobile={isMobileLayout}
                   datasetLabel={datasets.find((d) => d.id === selectedDatasetId)?.display_name}
                   orgName={me?.org_name}
+                  onRetry={handleRetryMessage}
                 />
               ))}
 
-              {isLoading && (
+              {/* Only until the first event lands. After that the answer
+                  itself is on screen and growing, so a skeleton beneath it
+                  would be claiming a second answer was also on its way. */}
+              {isLoading && !messages.some((m) => m.isStreaming) && (
                 <div className="w-full flex justify-start mb-6">
                   <div className="pt-2">
                     <div className="h-4 bg-gray-100 rounded w-36 sm:w-48 animate-pulse mb-2"></div>
@@ -594,15 +735,26 @@ function App() {
             rows={1}
             style={{ minHeight: isMobileLayout ? '46px' : '56px' }}
           />
-          <button
-            onClick={() => handleSendMessage(inputValue)}
-            disabled={!inputValue.trim() || isLoading}
-            aria-label="Send message"
-            title="Send message"
-            className={`absolute ${isMobileLayout ? 'right-2.5 top-2.5 p-1.5' : 'right-3 top-3 p-2'} bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:opacity-50 disabled:hover:bg-blue-600 transition-colors`}
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" width={isMobileLayout ? "16" : "18"} height={isMobileLayout ? "16" : "18"} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m22 2-7 20-4-9-9-4Z" /><path d="M22 2 11 13" /></svg>
-          </button>
+          {canStop ? (
+            <button
+              onClick={handleStopStreaming}
+              aria-label="Stop generating"
+              title="Stop generating"
+              className={`absolute ${isMobileLayout ? 'right-2.5 top-2.5 p-1.5' : 'right-3 top-3 p-2'} bg-slate-700 text-white rounded-xl hover:bg-slate-800 transition-colors`}
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width={isMobileLayout ? "16" : "18"} height={isMobileLayout ? "16" : "18"} viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="6" width="12" height="12" rx="1.5" /></svg>
+            </button>
+          ) : (
+            <button
+              onClick={() => handleSendMessage(inputValue)}
+              disabled={!inputValue.trim() || isLoading}
+              aria-label="Send message"
+              title="Send message"
+              className={`absolute ${isMobileLayout ? 'right-2.5 top-2.5 p-1.5' : 'right-3 top-3 p-2'} bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:opacity-50 disabled:hover:bg-blue-600 transition-colors`}
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width={isMobileLayout ? "16" : "18"} height={isMobileLayout ? "16" : "18"} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m22 2-7 20-4-9-9-4Z" /><path d="M22 2 11 13" /></svg>
+            </button>
+          )}
           <div className="text-center mt-1.5">
             <span className="text-[10px] sm:text-xs font-semibold text-slate-400 tracking-tight">
               Sidwell can make mistakes. Verify critical financial data.

@@ -77,10 +77,19 @@ def fake_model(monkeypatch):
 
 
 def test_attaching_a_sink_does_not_change_the_answer(seeded, fake_model):
+    """A sink that wants no tokens must be completely transparent.
+
+    This is the property the non-streaming callers rely on: POST
+    /api/chat/message, the public API at /v1 and the MCP server all pass no
+    sink, and a sink that only watches must not alter what they would have
+    received.
+    """
     without = Orchestrator(seeded).execute_and_explain(QUESTION)
-    with_sink = Orchestrator(seeded, events=CollectingSink()).execute_and_explain(QUESTION)
+    watching = CollectingSink(wants_tokens=False)
+    with_sink = Orchestrator(seeded, events=watching).execute_and_explain(QUESTION)
 
     assert _stable(with_sink) == _stable(without)
+    assert watching.of_type("token") == []
     # The figures specifically, since those are what a user acts on.
     assert with_sink["data"]["total_variance"] == without["data"]["total_variance"] == 200.0
 
@@ -148,3 +157,119 @@ def test_planner_accepts_a_sink_without_changing_its_result(monkeypatch):
 
     assert fell_back_a is fell_back_b is True
     assert a.model_dump() == b.model_dump()
+
+
+@pytest.fixture
+def fake_stream(monkeypatch):
+    """A fake streaming model, shaped like the real SDK's chunks.
+
+    llm.stream_text reads the client in app/core/llm.py, not the module-level
+    `client` alias in orchestrator.py that the non-streaming _explain uses, so
+    this patches app.core.llm.client specifically.
+    """
+    import app.core.llm as llm_module
+
+    words = ["Technology ", "overspent ", "by $200."]
+
+    class _Delta:
+        def __init__(self, content):
+            self.content = content
+
+    class _Choice:
+        def __init__(self, content):
+            self.delta = _Delta(content)
+
+    class _Chunk:
+        def __init__(self, content):
+            self.choices = [_Choice(content)]
+
+    class _MetadataOnlyChunk:
+        """Providers send these; they must not become empty tokens."""
+        choices = []
+
+    class _Completions:
+        def create(self, **kwargs):
+            assert kwargs.get("stream") is True, "stream_text must ask for a stream"
+            return iter([_Chunk(w) for w in words] + [_MetadataOnlyChunk()])
+
+    class _Chat:
+        completions = _Completions()
+
+    class _Client:
+        chat = _Chat()
+
+        def with_options(self, **kwargs):
+            return self
+
+    monkeypatch.setattr(llm_module, "client", _Client())
+    return "".join(words)
+
+
+def test_a_streaming_sink_assembles_exactly_the_answer_returned(seeded, fake_model, fake_stream):
+    """What the reader watches being typed and what gets persisted must be the
+    same text, so there is one answer rather than a client copy and a server
+    copy that can disagree."""
+    sink = CollectingSink()
+    out = Orchestrator(seeded, events=sink).execute_and_explain(QUESTION)
+
+    assert sink.text == fake_stream
+    assert out["text"] == fake_stream
+    assert out["data"]["total_variance"] == 200.0
+
+
+def test_the_figures_and_audit_arrive_before_the_first_token(seeded, fake_model, fake_stream):
+    """The ordering guarantee, pinned down.
+
+    The explainer is the last step and writes only prose, so the plan, the
+    figures and the audit trail are already final before it runs. A reader
+    therefore gets the chart and the audit panel before any prose is written
+    about them -- which is the right way round, and is the real order the
+    pipeline produces things in rather than a presentation trick.
+    """
+    sink = CollectingSink()
+    Orchestrator(seeded, events=sink).execute_and_explain(QUESTION)
+
+    first_token = sink.index_of("token")
+    assert first_token is not None, "nothing streamed"
+    for kind in ("plan", "audit", "data"):
+        position = sink.index_of(kind)
+        assert position is not None, "no %s event was emitted" % kind
+        assert position < first_token, "%s arrived after the prose started" % kind
+
+
+def test_the_audit_event_reports_the_real_run_not_a_placeholder(seeded, fake_model, fake_stream):
+    """The audit event must be the same trail the answer itself reports, and
+    its row count must match the rows actually returned."""
+    sink = CollectingSink()
+    out = Orchestrator(seeded, events=sink).execute_and_explain(QUESTION)
+
+    audit = sink.of_type("audit")[0]
+    assert audit["audit_metadata"] == out["audit_metadata"]
+    assert audit["pushdown_sql"] == out["pushdown_sql"]
+    assert audit["audit_metadata"]["summary_rows_returned"] == len(out["data"]["drivers"])
+
+    assert sink.of_type("data")[0]["data"] == out["data"]
+    assert sink.of_type("plan")[0]["plan"] == out["plan"]
+
+
+def test_a_stream_that_dies_mid_narrative_keeps_what_the_model_said(seeded, fake_model, monkeypatch):
+    """Partial prose is real model output. Throwing it away is worse than
+    keeping it and saying it stopped early -- and the figures are unaffected
+    either way, because they were computed before the explainer ran."""
+    import app.core.llm as llm_module
+
+    def dying_stream(messages, model=None, timeout=None, **kwargs):
+        yield "Technology overspent "
+        raise RuntimeError("connection reset")
+
+    monkeypatch.setattr(llm_module, "stream_text", dying_stream)
+
+    sink = CollectingSink()
+    out = Orchestrator(seeded, events=sink).execute_and_explain(QUESTION)
+
+    assert "Technology overspent " in out["text"]
+    assert "stopped early" in out["text"]
+    assert sink.of_type("error"), "the reader was not told the narrative failed"
+    assert sink.of_type("error")[0]["code"] == "explainer_failed"
+    # The numbers still stand.
+    assert out["data"]["total_variance"] == 200.0

@@ -96,7 +96,10 @@ class Orchestrator:
             }
 
         data = result["data"]
-        explanation = self._explain(
+        self._emit_evidence(
+            plan.model_dump(), data, result["audit_metadata"], result.get("pushdown_sql")
+        )
+        explanation = self._explainer()(
             question, plan.model_dump(), data, ctx.dataset.display_name, ctx.data_source
         )
         return {
@@ -184,28 +187,35 @@ Rules:
                     "evidence": "Plan rejected before execution — the question didn't map to this dataset.",
                 }
             data = self.engine.execute(plan)
-            explanation = self._explain(
+
+            # Built before the narrative, not after: the timestamp then records
+            # when the figures were produced rather than when the prose
+            # finished, and the audit trail can be sent to a streaming caller
+            # ahead of the first word of explanation.
+            pushdown_sql = _describe_legacy_sql(plan)
+            query_trace_id = f"SMPL-{uuid.uuid4().hex[:8].upper()}"
+            audit_metadata = {
+                "execution_mode": "Sample Dataset (deterministic engine)",
+                "target_warehouse": "Sample Data (Built-in)",
+                "trace_id": query_trace_id,
+                "timestamp": datetime.datetime.utcnow().isoformat() + "Z",
+                "raw_rows_egressed": 0,
+                "summary_rows_returned": len(data.get("drivers", data.get("breakdown", []))),
+                "audit_compliance": "Deterministic in-process calculation",
+            }
+            self._emit_evidence(plan.model_dump(), data, audit_metadata, pushdown_sql)
+
+            explanation = self._explainer()(
                 question, plan.model_dump_json(), data, "Sample Data",
                 ctx.data_source if ctx else None,
             )
-
-            pushdown_sql = _describe_legacy_sql(plan)
-            query_trace_id = f"SMPL-{uuid.uuid4().hex[:8].upper()}"
 
             return {
                 "text": explanation,
                 "data": data,
                 "plan": plan.model_dump(),
                 "pushdown_sql": pushdown_sql,
-                "audit_metadata": {
-                    "execution_mode": "Sample Dataset (deterministic engine)",
-                    "target_warehouse": "Sample Data (Built-in)",
-                    "trace_id": query_trace_id,
-                    "timestamp": datetime.datetime.utcnow().isoformat() + "Z",
-                    "raw_rows_egressed": 0,
-                    "summary_rows_returned": len(data.get("drivers", data.get("breakdown", []))),
-                    "audit_compliance": "Deterministic in-process calculation",
-                },
+                "audit_metadata": audit_metadata,
                 "evidence": f"Executed a {plan.analysis or 'total'} analysis on the sample dataset.",
             }
         except llm.LLMUnavailable as e:
@@ -407,14 +417,56 @@ Rules:
             logger.exception("Document RAG failed")
             return None
 
-    def _explain(
+    # Used by both explainers when the model can't produce a narrative. It is
+    # always literally true: the figures are computed before the explainer
+    # runs, so they and their audit trail are complete either way.
+    _NARRATIVE_UNAVAILABLE = (
+        "Here are the results for **{label}**. "
+        "A written narrative isn't available right now — see the chart "
+        "and audit panel below for the exact figures."
+    )
+
+    def _explainer(self):
+        """Whichever explainer suits the caller.
+
+        Streaming costs nothing extra when someone is listening and is pure
+        overhead when nobody is, so the choice is made from the sink rather
+        than from a flag threaded through every call.
+        """
+        return self._explain_stream if self.events.wants_tokens else self._explain
+
+    def _emit_evidence(self, plan_dump, data, audit_metadata, pushdown_sql) -> None:
+        """Send the figures and their provenance, before any prose.
+
+        This is not a presentation trick. The explainer is the last step in the
+        pipeline and writes nothing but prose, so by the time it runs the
+        numbers, the plan, the SQL that was pushed down and the audit metadata
+        are all final. Emitting them first is simply the order they are
+        produced in -- and it means a reader has the chart and the audit trail
+        in front of them before a single word is written about the figures,
+        which is the right way round for a product whose claim is that every
+        number can be traced.
+        """
+        self.events.payload("plan", plan=plan_dump)
+        self.events.payload(
+            "audit", audit_metadata=audit_metadata, pushdown_sql=pushdown_sql
+        )
+        self.events.payload("data", data=data)
+
+    def _explain_messages(
         self,
         question: str,
         plan_repr,
         data,
         dataset_label: str,
         data_source: Optional[models.DataSource] = None,
-    ) -> str:
+    ) -> list:
+        """The prompt pair the explainer is sent.
+
+        Pure, and makes no model call, so the streaming and non-streaming
+        explainers are sent identical prompts by construction and cannot drift
+        apart as one of them is edited.
+        """
         plan_str = plan_repr if isinstance(plan_repr, str) else json.dumps(plan_repr)
         user_content = f"""{question}
 
@@ -423,20 +475,76 @@ Analysis Plan: {plan_str}
 Data Results: {json.dumps(data, default=str)}
 
 If the Analysis Plan has a `period`, state the exact date range the figures cover."""
+        return [
+            {"role": "system", "content": build_system_prompt(self.db, data_source, dataset_label)},
+            {"role": "user", "content": user_content},
+        ]
+
+    def _explain(
+        self,
+        question: str,
+        plan_repr,
+        data,
+        dataset_label: str,
+        data_source: Optional[models.DataSource] = None,
+    ) -> str:
         try:
-            system_prompt = build_system_prompt(self.db, data_source, dataset_label)
             res = client.chat.completions.create(
                 model=EXPLAINER_MODEL,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_content},
-                ],
+                messages=self._explain_messages(
+                    question, plan_repr, data, dataset_label, data_source
+                ),
             )
             return res.choices[0].message.content
-        except Exception as e:
+        except Exception:
             logger.exception("narrative generation failed for dataset=%s", dataset_label)
-            return (
-                f"Here are the results for **{dataset_label}**. "
-                "A written narrative isn't available right now — see the chart "
-                "and audit panel below for the exact figures."
+            return self._NARRATIVE_UNAVAILABLE.format(label=dataset_label)
+
+    def _explain_stream(
+        self,
+        question: str,
+        plan_repr,
+        data,
+        dataset_label: str,
+        data_source: Optional[models.DataSource] = None,
+    ) -> str:
+        """Stream the narrative to self.events, and return the whole of it.
+
+        The returned text is authoritative: it is what gets persisted and what
+        the `done` event carries, so a client that accumulated deltas replaces
+        its accumulation with this rather than trusting its own copy. That way
+        there is one answer, not a client copy and a server copy that can
+        disagree.
+
+        For tests: the deltas come from llm.stream_text, which uses the client
+        in app/core/llm.py, not the module-level `client` alias here that
+        _explain uses. Patch app.core.llm.client to fake a stream.
+        """
+        chunks = []
+        try:
+            messages = self._explain_messages(
+                question, plan_repr, data, dataset_label, data_source
             )
+            for delta in llm.stream_text(messages, model=EXPLAINER_MODEL):
+                chunks.append(delta)
+                self.events.token(delta)
+            if not chunks:
+                raise RuntimeError("the model returned an empty narrative")
+            return "".join(chunks)
+        except Exception:
+            logger.exception("streamed narrative failed for dataset=%s", dataset_label)
+            self.events.payload(
+                "error",
+                code="explainer_failed",
+                message="The written explanation couldn't be completed.",
+                retryable=True,
+            )
+            if chunks:
+                # Real model output, cut short. Keeping it and saying so beats
+                # discarding it, and the figures are unaffected either way
+                # because they were computed before the explainer ran.
+                return "".join(chunks) + (
+                    "\n\n_The explanation stopped early. The figures "
+                    "and the audit panel below are complete._"
+                )
+            return self._NARRATIVE_UNAVAILABLE.format(label=dataset_label)

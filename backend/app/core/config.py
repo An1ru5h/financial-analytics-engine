@@ -69,6 +69,12 @@ class Settings:
     LLM_EXPLAINER_MODEL: str = os.getenv(
         "LLM_EXPLAINER_MODEL", os.getenv("SIDWELL_EXPLAINER_MODEL", "openai/gpt-4o-mini"))
     LLM_TIMEOUT_SECONDS: float = float(os.getenv("LLM_TIMEOUT_SECONDS", "30"))
+    # A whole-stream budget, not a per-read timeout. LLM_TIMEOUT_SECONDS is
+    # right for establishing the connection and for a single blocking call,
+    # but too tight for the time a long narrative takes to finish arriving
+    # token by token.
+    LLM_STREAM_TIMEOUT_SECONDS: float = float(
+        os.getenv("LLM_STREAM_TIMEOUT_SECONDS", "120"))
     AZURE_OPENAI_API_VERSION: str = os.getenv("AZURE_OPENAI_API_VERSION", "2024-10-21")
     # Where the model runs (e.g. ap-southeast-2, australiaeast, centralindia, me-central-1) and the
     # regions the customer's data may be processed in. In private mode, when DATA_REGIONS is set the

@@ -23,6 +23,7 @@ can't be pointed at a host it hasn't allowed.
 from __future__ import annotations
 
 import logging
+from typing import Any, Dict, Iterator, List, Optional
 
 from openai import AzureOpenAI, OpenAI
 
@@ -104,3 +105,45 @@ def describe() -> dict:
 client = build_client()
 PLANNER_MODEL = settings.LLM_PLANNER_MODEL
 EXPLAINER_MODEL = settings.LLM_EXPLAINER_MODEL
+
+
+def stream_text(
+    messages: List[Dict[str, Any]],
+    model: Optional[str] = None,
+    timeout: Optional[float] = None,
+    **kwargs: Any,
+) -> Iterator[str]:
+    """Yield the model's content deltas as the model produces them.
+
+    The same call as `chat.completions.create`, with `stream=True`. The SDK
+    client is synchronous and that is deliberate: it streams perfectly well,
+    and the pipeline around it does blocking SQLAlchemy and `requests` I/O, so
+    making this async would move that blocking work onto the event loop. The
+    caller runs the whole thing in a worker thread instead -- see
+    app/api/chat.py.
+
+    Raises LLMUnavailable when no model is configured, because the `_Off`
+    stand-in raises it the moment anything is called on it, exactly as it does
+    for every other call site here.
+
+    Yields nothing at all if the model returns an empty completion, so callers
+    must treat "no deltas" as a failure rather than as an empty answer.
+    """
+    stream = client.with_options(
+        timeout=timeout or settings.LLM_STREAM_TIMEOUT_SECONDS
+    ).chat.completions.create(
+        model=model or EXPLAINER_MODEL,
+        messages=messages,
+        stream=True,
+        **kwargs,
+    )
+    for chunk in stream:
+        # A provider may send chunks carrying only role or usage metadata, and
+        # a final chunk with no choices at all.
+        choices = getattr(chunk, "choices", None)
+        if not choices:
+            continue
+        delta = getattr(choices[0], "delta", None)
+        content = getattr(delta, "content", None) if delta is not None else None
+        if content:
+            yield content

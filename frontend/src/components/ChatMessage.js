@@ -1,6 +1,7 @@
 import React, { useState, memo } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import PipelineStages from './PipelineStages';
 
 function ChatMessage({ message, isMobile = false, datasetLabel, orgName, onRetry }) {
   const isUser = message.role === 'user';
@@ -218,6 +219,10 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName, onRetry
   return (
     <div className={`w-full flex justify-start ${isMobile ? 'mb-6' : 'mb-10'}`}>
       <div className="flex-1 min-w-0 pt-0.5">
+        {/* What the engine actually did, in the order it did it. Only stages
+            the backend reported are shown; see PipelineStages. */}
+        <PipelineStages stages={message.stages} isMobile={isMobile} />
+
         {/* Rich Markdown Explanation */}
         <div className={`prose prose-slate max-w-none text-gray-800 mb-5 ${isMobile ? 'text-sm' : 'text-[15px]'} leading-relaxed prose-headings:font-semibold prose-headings:text-gray-900 prose-strong:text-gray-900 prose-strong:font-semibold prose-ul:my-2 prose-li:my-0.5 prose-p:my-2`}>
           {message.isStreaming ? (

@@ -377,3 +377,114 @@ def test_two_organisations_can_use_the_same_session_id(db_session, make_org_owne
             .all()
         )
         assert [r.content for r in rows] == [expected],             "org %s lost its transcript to a session-id collision" % user.org_id
+
+
+# -- stage reporting ------------------------------------------------------
+#
+# The rule from app/engine/events.py: a stage event is emitted only from the
+# line that actually finished the work, and its detail may carry only values
+# that work already computed. These are the tests that enforce it. Without
+# them a progress strip is free to drift into theatre, which is the same lie
+# as the word-by-word replay this endpoint used to perform -- just with a
+# better costume.
+
+
+def stages(events, status=None):
+    return [e["key"] for e in events
+            if e["type"] == "stage" and (status is None or e["status"] == status)]
+
+
+def stage_detail(events, key):
+    for e in events:
+        if e["type"] == "stage" and e["key"] == key and e["status"] == "done":
+            return e.get("detail") or {}
+    return None
+
+
+def test_the_stages_reported_are_exactly_the_stages_that_ran(client, fake_model):
+    """A fresh organisation's default dataset is the built-in sample, so this
+    is the path a first demo actually takes."""
+    status, events = collect(client)
+    assert status == 200
+
+    assert stages(events, "done") == ["routing", "resolving", "planning", "querying", "explaining"]
+    # Every stage that started also finished.
+    assert stages(events, "started") == stages(events, "done")
+    # profiling belongs to the generic path's planner and fallback only runs
+    # when a plan is rejected. Neither happened, so neither is reported.
+    assert "profiling" not in stages(events)
+    assert "fallback" not in stages(events)
+
+
+def test_the_querying_stage_reports_the_rows_that_were_actually_returned(client, fake_model):
+    status, events = collect(client)
+    assert status == 200
+
+    done = [e for e in events if e["type"] == "done"][0]
+    detail = stage_detail(events, "querying")
+
+    assert detail["ran"] is True
+    assert detail["summary_rows_returned"] == len(done["data"]["drivers"])
+    assert detail["summary_rows_returned"] == done["audit_metadata"]["summary_rows_returned"]
+    assert detail["raw_rows_egressed"] == done["audit_metadata"]["raw_rows_egressed"]
+    assert detail["execution_mode"] == done["audit_metadata"]["execution_mode"]
+
+
+def test_the_explaining_stage_reports_the_length_it_actually_wrote(client, fake_model):
+    status, events = collect(client)
+    assert status == 200
+
+    done = [e for e in events if e["type"] == "done"][0]
+    assert stage_detail(events, "explaining")["chars"] == len(done["text"])
+
+
+def test_a_stage_is_not_reported_for_work_that_never_happened(client, monkeypatch):
+    """A journal-entry draft is claimed by the first answerer, so nothing is
+    resolved, planned, queried or explained.
+
+    None of those stages may appear. A reader has to be able to treat an
+    absent stage as absent, rather than as one that is still pending.
+    """
+    monkeypatch.setattr(
+        "app.engine.je_draft.try_answer",
+        lambda db, user, message: {"text": "Dr Accrued expenses, Cr Accruals.", "data": {}},
+    )
+
+    status, events = collect(client)
+    assert status == 200
+
+    assert stages(events) == ["routing", "routing"]
+    detail = stage_detail(events, "routing")
+    assert detail["answered_by"] == "journal_entry"
+    # It genuinely only tried the one answerer before being claimed.
+    assert detail["tried"] == ["journal_entry"]
+
+
+def test_the_routing_stage_records_what_was_tried_before_it_was_claimed(client, fake_model):
+    status, events = collect(client)
+    assert status == 200
+
+    detail = stage_detail(events, "routing")
+    assert detail["answered_by"] == "dataset_engine"
+    assert detail["tried"] == ["journal_entry", "close", "consolidation", "dataset_engine"]
+
+
+def test_the_resolving_stage_names_the_real_source(client, fake_model):
+    status, events = collect(client)
+    assert status == 200
+
+    detail = stage_detail(events, "resolving")
+    assert detail["dataset"] == "Sample Data"
+    assert detail["source_kind"] == "sample"
+
+
+def test_stages_arrive_before_the_prose_they_describe(client, fake_model):
+    status, events = collect(client)
+    assert status == 200
+
+    first_token = first_index(events, "token")
+    last_pre_prose_stage = max(
+        i for i, e in enumerate(events)
+        if e["type"] == "stage" and e["key"] in ("routing", "resolving", "planning", "querying")
+    )
+    assert last_pre_prose_stage < first_token

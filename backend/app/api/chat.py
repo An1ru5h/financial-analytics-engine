@@ -16,7 +16,7 @@ from app.db.session import SessionLocal, get_db
 from app.core.auth import get_current_user
 from app.core.config import settings
 from app.core.rate_limit import check_rate_limit
-from app.engine.events import NULL, EventSink
+from app.engine.events import DONE, NULL, STARTED, EventSink
 from app.engine.orchestrator import Orchestrator
 from app.engine.resolver import get_dataset_context
 
@@ -136,39 +136,64 @@ def _route(
     The specific answerers run first because each one owns a vocabulary the
     dataset engine would otherwise try, and fail, to turn into SQL.
     """
+    # Which answerer owns the question is a real fact, not a guess: each one
+    # returns a result or None, so `tried` records what was genuinely attempted
+    # and `answered_by` who actually claimed it.
+    events.stage("routing", STARTED)
+    tried = []
     if req.dataset_id is None:
         from app.engine.je_draft import try_answer as je_try_answer
+        tried.append("journal_entry")
         try:
             je = je_try_answer(db, user, req.message)
         except Exception:
             logger.exception("Journal entry draft failed for org_id=%s", user.org_id)
             je = None
         if je:
+            events.stage("routing", DONE,
+                         detail={"tried": tried, "answered_by": "journal_entry"})
             return je, None
 
         from app.close.ask import try_answer as close_try_answer
+        tried.append("close")
         try:
             close_ans = close_try_answer(db, user, req.message)
         except Exception:
             logger.exception("Close answer failed for org_id=%s", user.org_id)
             close_ans = None
         if close_ans:
+            events.stage("routing", DONE, detail={"tried": tried, "answered_by": "close"})
             return close_ans, None
 
         from app.consolidation.ask import try_answer
+        tried.append("consolidation")
         try:
             cons = try_answer(db, user, req.message)
         except Exception:
             logger.exception("Consolidation answer failed for org_id=%s", user.org_id)
             cons = None
         if cons:
+            events.stage("routing", DONE,
+                         detail={"tried": tried, "answered_by": "consolidation"})
             return cons, None
+    tried.append("dataset_engine")
+    events.stage("routing", DONE, detail={"tried": tried, "answered_by": "dataset_engine"})
+
+    events.stage("resolving", STARTED)
     try:
         ctx = get_dataset_context(db, user.org_id, req.dataset_id)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     label = None if ctx is None else (
         "Sample Data" if ctx.is_legacy_financial else ctx.dataset.display_name
+    )
+    events.stage(
+        "resolving", DONE,
+        detail={
+            "dataset": label,
+            "source": None if ctx is None else ctx.data_source.name,
+            "source_kind": None if ctx is None else ctx.data_source.kind,
+        },
     )
     try:
         return (

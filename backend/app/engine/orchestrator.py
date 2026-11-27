@@ -3,6 +3,7 @@ import re
 import json
 import logging
 import datetime
+import time
 import uuid
 from dotenv import load_dotenv
 from app.core import llm
@@ -10,7 +11,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.engine.calculations import FinanceEngine, FinancialAnalysisPlan, PlanValidationError as LegacyPlanValidationError
-from app.engine.events import NULL, EventSink
+from app.engine.events import DONE, NULL, STARTED, EventSink
 from app.engine.executor import QueryExecutor, PlanValidationError
 from app.engine.planner import generate_plan
 from app.engine.resolver import DatasetContext
@@ -78,15 +79,29 @@ class Orchestrator:
             if used_fallback
             else ""
         )
+        self.events.stage("querying", STARTED)
+        started = time.perf_counter()
         try:
             result = executor.execute(plan)
         except PlanValidationError as e:
+            # Rejected before anything ran, so nothing was read. The real
+            # reason is reported rather than a generic failure.
+            self.events.stage(
+                "querying", DONE,
+                ms=int((time.perf_counter() - started) * 1000),
+                detail={"ran": False, "rejected_because": str(e)[:300]},
+            )
+            self.events.stage("fallback", STARTED,
+                              detail={"because": "the plan did not fit this dataset"})
             open_answer = self._run_freeform(question, ctx)
             if open_answer:
+                self.events.stage("fallback", DONE, detail={"answered_by": "freeform_sql"})
                 return open_answer
             rag_answer = self._run_rag(question, ctx.data_source.org_id if ctx else None)
             if rag_answer:
+                self.events.stage("fallback", DONE, detail={"answered_by": "document_rag"})
                 return rag_answer
+            self.events.stage("fallback", DONE, detail={"answered_by": None})
             return {
                 "text": f"I couldn't run that against **{ctx.dataset.display_name}**: {e}{fallback_note}",
                 "data": {},
@@ -94,6 +109,20 @@ class Orchestrator:
                 "evidence": "Plan rejected before execution (schema validation).",
                 "used_fallback_plan": used_fallback,
             }
+
+        # Every value here is lifted straight out of the audit metadata the
+        # executor already built. Nothing is estimated.
+        audit = result["audit_metadata"]
+        self.events.stage(
+            "querying", DONE,
+            ms=int((time.perf_counter() - started) * 1000),
+            detail={
+                "ran": True,
+                "execution_mode": audit.get("execution_mode"),
+                "summary_rows_returned": audit.get("summary_rows_returned"),
+                "raw_rows_egressed": audit.get("raw_rows_egressed"),
+            },
+        )
 
         data = result["data"]
         self._emit_evidence(
@@ -168,7 +197,18 @@ Rules:
 
     def _run_legacy(self, question: str, ctx: Optional[DatasetContext]) -> dict:
         try:
+            # The sample dataset is the default for a fresh organisation, so
+            # this is the path a first-time demo actually takes. It gets the
+            # same stage reporting as the generic path; instrumenting only the
+            # generic one would leave a demo showing no progress at all.
+            self.events.stage("planning", STARTED)
+            started = time.perf_counter()
             plan = self.generate_query_plan(question)
+            self.events.stage(
+                "planning", DONE,
+                ms=int((time.perf_counter() - started) * 1000),
+                detail={"analysis": plan.analysis, "metric": plan.metric, "used_fallback": False},
+            )
             try:
                 self.engine.normalize(plan)
                 self.engine.validate(plan)
@@ -186,7 +226,19 @@ Rules:
                     "plan": plan.model_dump(),
                     "evidence": "Plan rejected before execution — the question didn't map to this dataset.",
                 }
+            self.events.stage("querying", STARTED)
+            started = time.perf_counter()
             data = self.engine.execute(plan)
+            self.events.stage(
+                "querying", DONE,
+                ms=int((time.perf_counter() - started) * 1000),
+                detail={
+                    "ran": True,
+                    "execution_mode": "Sample Dataset (deterministic engine)",
+                    "summary_rows_returned": len(data.get("drivers", data.get("breakdown", []))),
+                    "raw_rows_egressed": 0,
+                },
+            )
 
             # Built before the narrative, not after: the timestamp then records
             # when the figures were produced rather than when the prose
@@ -521,16 +573,27 @@ If the Analysis Plan has a `period`, state the exact date range the figures cove
         _explain uses. Patch app.core.llm.client to fake a stream.
         """
         chunks = []
+        self.events.stage("explaining", STARTED)
+        started = time.perf_counter()
+        first_token_ms = None
         try:
             messages = self._explain_messages(
                 question, plan_repr, data, dataset_label, data_source
             )
             for delta in llm.stream_text(messages, model=EXPLAINER_MODEL):
+                if first_token_ms is None:
+                    first_token_ms = int((time.perf_counter() - started) * 1000)
                 chunks.append(delta)
                 self.events.token(delta)
             if not chunks:
                 raise RuntimeError("the model returned an empty narrative")
-            return "".join(chunks)
+            text = "".join(chunks)
+            self.events.stage(
+                "explaining", DONE,
+                ms=int((time.perf_counter() - started) * 1000),
+                detail={"chars": len(text), "first_token_ms": first_token_ms},
+            )
+            return text
         except Exception:
             logger.exception("streamed narrative failed for dataset=%s", dataset_label)
             self.events.payload(

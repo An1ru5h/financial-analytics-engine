@@ -6,11 +6,12 @@ sampled dimension values + date range). No hard-coded business vocabulary.
 """
 import logging
 import os
+import time
 
 import polars as pl
 from app.core import llm
 
-from app.engine.events import NULL, EventSink
+from app.engine.events import DONE, NULL, STARTED, EventSink
 from app.engine.plan import AnalysisPlan
 
 logger = logging.getLogger(__name__)
@@ -21,13 +22,19 @@ PLANNER_MODEL = llm.PLANNER_MODEL
 
 def _profile_dataset(executor) -> dict:
     """Cheap schema profile: dimension sample values + date range."""
-    profile = {"dimensions": {}, "date_range": {}}
+    # rows_sampled is reported to the caller as a stage detail. _system_prompt
+    # reads only "dimensions" and "date_range", so the extra key does not
+    # change the prompt the planner is sent.
+    profile = {"dimensions": {}, "date_range": {}, "rows_sampled": 0}
     try:
         sample = executor.connector.read_table(executor.dataset.physical_name, limit=500)
     except Exception as e:  # pragma: no cover - network/db dependent
         logger.warning("dataset profiling skipped: %s", e)
+        profile["profiled"] = False
         return profile
 
+    profile["rows_sampled"] = sample.height
+    profile["profiled"] = True
     if sample.is_empty():
         return profile
 
@@ -133,9 +140,28 @@ def generate_plan(
     planner failed and a keyword heuristic was used instead — callers should
     surface this to the user rather than presenting the result as if the
     model understood the specific question asked."""
+    # Profiling reads the live source on every single question. That is worth
+    # reporting: it is real work, it is often the slowest step before the
+    # model is even called, and nothing in the UI used to show it happening.
+    events.stage("profiling", STARTED)
+    started = time.perf_counter()
     profile = _profile_dataset(executor)
+    events.stage(
+        "profiling", DONE,
+        ms=int((time.perf_counter() - started) * 1000),
+        detail={
+            "rows_sampled": profile.get("rows_sampled", 0),
+            "dimensions_profiled": len(profile.get("dimensions") or {}),
+            "date_fields_profiled": len(profile.get("date_range") or {}),
+            # False when the source could not be read at all, which the
+            # planner survives but the reader should know about.
+            "profiled": bool(profile.get("profiled")),
+        },
+    )
     system_prompt = _system_prompt(executor, profile)
 
+    events.stage("planning", STARTED)
+    started = time.perf_counter()
     for attempt in range(1, PLANNER_ATTEMPTS + 1):
         try:
             completion = client.beta.chat.completions.parse(
@@ -149,9 +175,24 @@ def generate_plan(
             plan = completion.choices[0].message.parsed
             if plan is None:
                 raise ValueError("planner returned no parsed plan")
+            events.stage(
+                "planning", DONE,
+                ms=int((time.perf_counter() - started) * 1000),
+                detail={"attempts": attempt, "analysis": plan.analysis, "used_fallback": False},
+            )
             return plan, False
         except Exception as e:
             logger.warning("planner LLM attempt %d/%d failed: %s", attempt, PLANNER_ATTEMPTS, e)
 
     logger.warning("planner LLM exhausted %d attempts; using heuristic plan", PLANNER_ATTEMPTS)
-    return _heuristic_plan(executor, question), True
+    plan = _heuristic_plan(executor, question)
+    # used_fallback has always been returned to the caller and buried in a
+    # parenthetical in the prose. As a stage detail it is finally visible at
+    # the moment it happens: the model did not understand the question, and a
+    # keyword guess was used instead.
+    events.stage(
+        "planning", DONE,
+        ms=int((time.perf_counter() - started) * 1000),
+        detail={"attempts": PLANNER_ATTEMPTS, "analysis": plan.analysis, "used_fallback": True},
+    )
+    return plan, True

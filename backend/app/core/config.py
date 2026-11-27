@@ -154,6 +154,26 @@ class Settings:
     # --- Operational limits -------------------------------------------------
     # Per-user request cap on the LLM-backed chat endpoints (sliding 60s window).
     CHAT_RATE_LIMIT_PER_MINUTE: int = int(os.getenv("CHAT_RATE_LIMIT_PER_MINUTE", "20"))
+
+    # Streaming chat answers (POST /api/chat/stream).
+    #
+    # A stream holds a worker thread for as long as the answer takes, so
+    # the number of them is capped and the cap is refused honestly with a
+    # 503 rather than queued behind a reassuring-looking progress message.
+    # Deployments run a single uvicorn worker (the in-process scheduler is
+    # why), so this is the real limit, not a formality.
+    CHAT_STREAMING_ENABLED: bool = os.getenv(
+        "CHAT_STREAMING_ENABLED", "true").lower() == "true"
+    CHAT_STREAM_MAX_CONCURRENT: int = int(
+        os.getenv("CHAT_STREAM_MAX_CONCURRENT", "8"))
+    # Whole-request budget. On expiry the client is told, and sent whatever
+    # text exists, rather than being left holding an open connection.
+    CHAT_STREAM_BUDGET_SECONDS: float = float(
+        os.getenv("CHAT_STREAM_BUDGET_SECONDS", "150"))
+    # A comment frame this often, so a proxy does not close the connection
+    # during a long silent step such as reading a ledger.
+    CHAT_STREAM_PING_SECONDS: float = float(
+        os.getenv("CHAT_STREAM_PING_SECONDS", "15"))
     # Per-key request cap on the public API (/v1), sliding 60s window.
     API_RATE_LIMIT_PER_MINUTE: int = int(os.getenv("API_RATE_LIMIT_PER_MINUTE", "120"))
     # Max upload size (bytes) accepted by the dataset ingestion endpoints.

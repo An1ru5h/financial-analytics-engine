@@ -15,6 +15,16 @@ function SuggestedPrompts({ onSelectPrompt, onOpenWorkflow, onBrowseWorkflows })
       subtitle: 'Unbudgeted spend and missing actuals worth checking',
       prompt: 'Unbudgeted Spend Audit: Surface missing actuals and statistical anomalies',
     },
+    {
+      title: 'Write it up as a document',
+      subtitle: 'The same analysis, packaged as a report you can hand over',
+      prompt: 'Generate a variance report for this period',
+    },
+    {
+      title: 'Draft a journal entry',
+      subtitle: 'Plain English in, balanced debits and credits out — nothing posted',
+      prompt: 'Draft a journal entry to accrue $12,000 of software expense for this month',
+    },
   ];
   const featured = WORKFLOWS.slice(0, 3);
 

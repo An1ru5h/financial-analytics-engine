@@ -132,6 +132,14 @@ def test_filter_is_parameterised(executor):
     assert by_product == {"Widget": pytest.approx(2200.0), "Gadget": pytest.approx(500.0)}
 
 
+def test_a_comparison_without_a_figure_is_explained_not_crashed(executor):
+    # A vague question ("contributors.") can plan a variance on a row count, which
+    # can't be summed; it used to raise KeyError('count') and surface as "Analysis failed".
+    plan = AnalysisPlan(analysis="variance", measure="count", group_by=["region"])
+    with pytest.raises(PlanValidationError, match="needs a figure to compare, for example revenue"):
+        executor.execute(plan)
+
+
 def test_unknown_field_rejected(executor):
     plan = AnalysisPlan(analysis="breakdown", measure="revenue", group_by=["nope"])
     with pytest.raises(PlanValidationError):

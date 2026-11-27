@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import logging
 import datetime
@@ -74,6 +75,12 @@ class Orchestrator:
         try:
             result = executor.execute(plan)
         except PlanValidationError as e:
+            open_answer = self._run_freeform(question, ctx)
+            if open_answer:
+                return open_answer
+            rag_answer = self._run_rag(question, ctx.data_source.org_id if ctx else None)
+            if rag_answer:
+                return rag_answer
             return {
                 "text": f"I couldn't run that against **{ctx.dataset.display_name}**: {e}{fallback_note}",
                 "data": {},
@@ -157,6 +164,13 @@ Rules:
                 self.engine.normalize(plan)
                 self.engine.validate(plan)
             except LegacyPlanValidationError as e:
+                open_answer = self._run_freeform(question, ctx)
+                if open_answer:
+                    return open_answer
+                org_id = ctx.data_source.org_id if ctx else None
+                rag_answer = self._run_rag(question, org_id)
+                if rag_answer:
+                    return rag_answer
                 return {
                     "text": str(e),
                     "data": {},
@@ -212,6 +226,168 @@ Rules:
     # ------------------------------------------------------------------
     # Shared explanation step
     # ------------------------------------------------------------------
+    # ------------------------------------------------------------------
+    # Open questions the planner can't express (app/engine/freeform.py)
+    # ------------------------------------------------------------------
+    def _freeform_tables(self, ctx: Optional[DatasetContext]):
+        """(tables for the prompt, where to run, the connector, dataset rows) for this dataset.
+        The built-in sample answers over both its tables (transactions and budgets)."""
+        from app.engine import freeform as F
+
+        # Never guess the organisation: without the caller's dataset there's nothing to answer from.
+        if ctx is None:
+            raise F.FreeformError("There's no dataset to answer from yet.")
+        if ctx.is_legacy_financial:
+            datasets = (self.db.query(models.Dataset)
+                        .filter(models.Dataset.data_source_id == ctx.data_source.id,
+                                models.Dataset.physical_name.in_(("transactions", "budgets"))).all())
+        else:
+            datasets = [ctx.dataset]
+        kind = (ctx.data_source.kind or "").lower()
+        # Customer SQL databases: push the checked query down. Everything in Sidwell's own
+        # database (sample, uploads) and API sources: query an in-memory copy instead.
+        pushdown = kind in ("postgres", "postgresql", "mysql") and ctx.connector.supports_pushdown()
+        tables, frames = [], {}
+        for d in datasets:
+            fields = self.db.query(models.Field).filter(models.Field.dataset_id == d.id).all()
+            name = d.physical_name if pushdown else (re.sub(r"[^A-Za-z0-9_]", "_", d.physical_name) or "data")
+            if pushdown:
+                sample = []
+            else:
+                df = ctx.connector.read_table(d.physical_name, limit=F.READ_LIMIT)
+                frames[name] = df
+                sample = F.to_rows(df.head(3))
+            cols = [{"name": f.name, "type": f.data_type or "string", "role": f.semantic_role}
+                    for f in fields if f.semantic_role != "ignore"]
+            if not cols and name in frames:
+                cols = [{"name": c, "type": str(t)} for c, t in zip(frames[name].columns, frames[name].dtypes)]
+            tables.append(F.Table(name=name, columns=cols, sample=sample))
+        label = ctx.dataset.display_name if not ctx.is_legacy_financial else "Sample Data"
+        return tables, frames, pushdown, ctx, label
+
+    def _run_freeform(self, question: str, ctx: Optional[DatasetContext]) -> Optional[dict]:
+        """An answer for a question the planner couldn't map, or None to keep the planner's reply."""
+        from app.engine import freeform as F
+
+        def call(system: str, user: str) -> str:
+            res = client.chat.completions.create(
+                model=EXPLAINER_MODEL, temperature=0,
+                messages=[{"role": "system", "content": system}, {"role": "user", "content": user}])
+            return res.choices[0].message.content
+
+        try:
+            tables, frames, pushdown, ctx, label = self._freeform_tables(ctx)
+            dialect = ctx.connector.sa_engine().dialect.name if pushdown else None
+            note = (f"the database is {dialect}" if pushdown else
+                    "the query runs on SQLite: use SQLite functions (strftime for dates, CAST for division)")
+            reply = F.plan(question, tables, call, note)
+            kind = reply.get("kind")
+            if kind == "general" and reply.get("answer"):
+                return {"text": reply["answer"] + "\n\n_General finance knowledge, not taken from your data._",
+                        "data": {}, "plan": {"analysis": "general_answer"},
+                        "evidence": "Answered from general knowledge; no data was queried."}
+            if kind == "clarify" and reply.get("question"):
+                return {"text": reply["question"], "data": {}, "plan": {"analysis": "clarify"},
+                        "evidence": "The question was too open to compute; nothing was run."}
+            if kind != "sql" or not reply.get("sql"):
+                return None
+            sql, error = reply["sql"], None
+            for attempt in range(2):  # one retry, telling the model what went wrong
+                try:
+                    allowed = [t.name for t in tables]
+                    checked = F.check_sql(sql, allowed, dialect={"postgresql": "postgres"}.get(dialect, dialect) if pushdown else "sqlite")
+                    df = F.run_pushdown(checked, ctx.connector.sa_engine()) if pushdown else F.run_in_memory(checked, frames)
+                    break
+                except F.FreeformError as e:
+                    error = str(e)
+                    if attempt == 1:
+                        raise
+                    retry = F.plan(f"{question}\n\nYour previous query failed: {error}\nPrevious query: {sql}\n"
+                                   "Write a corrected query.", tables, call, note)
+                    sql = retry.get("sql") or sql
+            rows = F.to_rows(df)
+            data = {"table": {"title": reply.get("title"), "columns": df.columns, "rows": rows},
+                    "row_count": len(rows)}
+            text = self._explain(question, {"analysis": "open_query", "title": reply.get("title"), "sql": checked},
+                                 {"columns": df.columns, "rows": rows[:50], "row_count": len(rows)}, label,
+                                 ctx.data_source)
+            return {
+                "text": text, "data": data, "plan": {"analysis": "open_query", "title": reply.get("title")},
+                "pushdown_sql": checked if pushdown else None,
+                "evidence": f"Answered with a checked read-only query on {label}"
+                            + (" in your database." if pushdown else " (run on an in-memory copy).")
+                            + f" Query: {checked}",
+                "audit_metadata": {
+                    "execution_mode": "Open query (pushdown, read-only)" if pushdown else "Open query (in-memory)",
+                    "target_warehouse": label, "trace_id": f"OPEN-{uuid.uuid4().hex[:8].upper()}",
+                    "timestamp": datetime.datetime.utcnow().isoformat() + "Z",
+                    "summary_rows_returned": len(rows), "query": checked,
+                },
+            }
+        except llm.LLMUnavailable:
+            return None
+        except F.FreeformError as e:
+            logger.info("Open question not answered: %s", e)
+            return None
+        except Exception:
+            logger.exception("Open question failed")
+            return None
+
+    # ------------------------------------------------------------------
+    # Document RAG (Harvey-like: retrieve passages, generate cited answer)
+    # ------------------------------------------------------------------
+    def _run_rag(self, question: str, org_id: Optional[int]) -> Optional[dict]:
+        """Answer from the org's document library. Returns None if no documents
+        are indexed, the LLM is unavailable, or an error occurs."""
+        if org_id is None:
+            return None
+        from app.engine import rag as R
+
+        def call(system: str, user: str) -> str:
+            res = client.chat.completions.create(
+                model=EXPLAINER_MODEL, temperature=0,
+                messages=[{"role": "system", "content": system},
+                          {"role": "user", "content": user}])
+            return res.choices[0].message.content
+
+        try:
+            chunks = R.retrieve(self.db, org_id, question, client)
+            if not chunks:
+                return None
+            answer_text = R.answer(question, chunks, call)
+            sources = []
+            seen = set()
+            for c in chunks:
+                key = (c.document_name, c.page_or_section)
+                if key not in seen:
+                    seen.add(key)
+                    label = c.document_name
+                    if c.page_or_section:
+                        label += f" — {c.page_or_section}"
+                    sources.append({"document_name": c.document_name,
+                                    "page_or_section": c.page_or_section,
+                                    "label": label,
+                                    "score": round(c.score, 3)})
+            return {
+                "text": answer_text,
+                "data": {"sources": sources},
+                "plan": {"analysis": "document_rag"},
+                "evidence": "Answered from the document library using semantic search. "
+                            + "Sources: " + "; ".join(s["label"] for s in sources) + ".",
+                "audit_metadata": {
+                    "execution_mode": "Document RAG",
+                    "target_warehouse": "Document Library",
+                    "trace_id": f"RAG-{uuid.uuid4().hex[:8].upper()}",
+                    "timestamp": datetime.datetime.utcnow().isoformat() + "Z",
+                    "summary_rows_returned": len(chunks),
+                },
+            }
+        except llm.LLMUnavailable:
+            return None
+        except Exception:
+            logger.exception("Document RAG failed")
+            return None
+
     def _explain(
         self,
         question: str,

@@ -91,6 +91,15 @@ class QueryExecutor:
         if plan.date_field:
             self._require_field(plan.date_field, "date_field")
         if plan.analysis in ("variance", "driver_analysis", "waterfall", "completeness"):
+            # These sum actuals against a target, so they need a real number column;
+            # "count" (rows) can't be summed. A vague question ("contributors.") can
+            # produce that plan; say what's missing rather than crash the query.
+            if not plan.measure or plan.measure == "count":
+                choices = [m for m in self.measures() if m != self.target_field()]
+                raise PlanValidationError(
+                    "Comparing actuals to a target needs a figure to compare"
+                    + (f", for example {', '.join(choices[:3])}" if choices else "")
+                    + ". Try naming it in your question.")
             tgt = plan.target_measure or self.target_field()
             if not tgt:
                 raise PlanValidationError(

@@ -91,10 +91,37 @@ def _persist(db: Session, user: models.User, req: ChatRequest, result: dict):
         logger.exception("Failed to persist chat message for org_id=%s session_id=%s", user.org_id, req.session_id)
 
 
-def _answer(db: Session, user: models.User, req: ChatRequest) -> dict:
-    """A consolidation question (no dataset picked) is answered from the
-    group's latest consolidation run; anything else goes to the dataset engine."""
+def _route(db: Session, user: models.User, req: ChatRequest) -> tuple[dict, Optional[str]]:
+    """Answer the question, returning (result, dataset_label).
+
+    Priority (no dataset_id selected):
+      1. Journal entry draft — "draft a JE to accrue..." produces lines, posts nothing
+      2. Close period — catches exception/variance/bank-rec/approval questions
+      3. Consolidation — catches intercompany/translation/group-TB questions
+      4. Dataset engine (SQL + freeform + document RAG)
+
+    The specific answerers run first because each one owns a vocabulary the
+    dataset engine would otherwise try, and fail, to turn into SQL.
+    """
     if req.dataset_id is None:
+        from app.engine.je_draft import try_answer as je_try_answer
+        try:
+            je = je_try_answer(db, user, req.message)
+        except Exception:
+            logger.exception("Journal entry draft failed for org_id=%s", user.org_id)
+            je = None
+        if je:
+            return je, None
+
+        from app.close.ask import try_answer as close_try_answer
+        try:
+            close_ans = close_try_answer(db, user, req.message)
+        except Exception:
+            logger.exception("Close answer failed for org_id=%s", user.org_id)
+            close_ans = None
+        if close_ans:
+            return close_ans, None
+
         from app.consolidation.ask import try_answer
         try:
             cons = try_answer(db, user, req.message)
@@ -102,16 +129,31 @@ def _answer(db: Session, user: models.User, req: ChatRequest) -> dict:
             logger.exception("Consolidation answer failed for org_id=%s", user.org_id)
             cons = None
         if cons:
-            return cons
+            return cons, None
     try:
         ctx = get_dataset_context(db, user.org_id, req.dataset_id)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    label = None if ctx is None else (
+        "Sample Data" if ctx.is_legacy_financial else ctx.dataset.display_name
+    )
     try:
-        return Orchestrator(db).execute_and_explain(req.message, dataset_ctx=ctx)
+        return Orchestrator(db).execute_and_explain(req.message, dataset_ctx=ctx), label
     except Exception:
         logger.exception("Chat orchestration failed for org_id=%s dataset_id=%s", user.org_id, req.dataset_id)
         raise HTTPException(status_code=502, detail="Analysis failed — please try again in a moment.")
+
+
+def _answer(db: Session, user: models.User, req: ChatRequest) -> dict:
+    """Answer the question, packaging it as a document when one was asked for."""
+    from app.engine import report
+
+    wants_report = report.is_report_request(req.message)
+    result, dataset_label = _route(db, user, req)
+    if wants_report:
+        org = db.query(models.Organization).filter(models.Organization.id == user.org_id).first()
+        report.decorate(result, req.message, dataset_label, org.name if org else None)
+    return result
 
 
 @router.post("/message")

@@ -771,3 +771,44 @@ class AuditChainEntry(Base):
     created_at = Column(String, nullable=False)  # ISO string, hashed exactly as stored
     prev_hash = Column(String, nullable=False)
     hash = Column(String, nullable=False)
+
+
+# ---------------------------------------------------------------------------
+# Document library: Harvey-like RAG over financial documents (board papers,
+# audit reports, contracts, GL exports). Each document is chunked and embedded
+# so Ask Sidwell can retrieve relevant passages and cite their source.
+# ---------------------------------------------------------------------------
+class Document(Base):
+    """A financial document uploaded to the org's knowledge library."""
+
+    __tablename__ = "documents"
+
+    id = Column(Integer, primary_key=True, index=True)
+    org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    file_type = Column(String, nullable=False)  # pdf | docx | xlsx | csv | txt
+    # board_paper | audit | invoice | contract | chart_of_accounts | policy | other
+    source_type = Column(String, nullable=False, default="other")
+    chunk_count = Column(Integer, nullable=False, default=0)
+    upload_by_user_id = Column(Integer, ForeignKey("users.id"))
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+    chunks = relationship("DocumentChunk", back_populates="document", cascade="all, delete-orphan")
+
+
+class DocumentChunk(Base):
+    """One passage from a Document, stored with its embedding for retrieval."""
+
+    __tablename__ = "document_chunks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    document_id = Column(Integer, ForeignKey("documents.id"), nullable=False, index=True)
+    org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    chunk_index = Column(Integer, nullable=False)
+    text = Column(Text, nullable=False)
+    page_or_section = Column(String)   # "p. 4" or "Revenue section"
+    # OpenAI text-embedding-3-small produces 1536-dim vectors; stored as JSON
+    # for SQLite dev. In Postgres with pgvector this column would be vector(1536).
+    embedding_json = Column(Text)      # JSON-encoded list[float]
+
+    document = relationship("Document", back_populates="chunks")

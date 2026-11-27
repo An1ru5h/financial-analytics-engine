@@ -28,6 +28,7 @@ from app.api import (
     api_keys as api_keys_api,
     consolidation as consolidation_api,
     xero as xero_api,
+    documents as documents_api,
 )
 from app.public_api.app import public_app
 from app.core import llm, logs
@@ -123,6 +124,7 @@ app.include_router(close_api.router)
 app.include_router(api_keys_api.router)
 app.include_router(consolidation_api.router)
 app.include_router(xero_api.router)
+app.include_router(documents_api.router)
 
 # The public API: its own app, docs and error shape, at /v1 (app/public_api).
 app.mount("/v1", public_app)

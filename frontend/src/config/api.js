@@ -93,6 +93,10 @@ export const API_ENDPOINTS = {
   closeNetsuite: `${API_BASE_URL}/api/close/ledgers/netsuite`,
   closePolicy: `${API_BASE_URL}/api/close/policy`,
 
+  // Document library (Harvey-like RAG)
+  documents: `${API_BASE_URL}/api/documents`,
+  documentById: (id) => `${API_BASE_URL}/api/documents/${id}`,
+
   // Public API keys (owners) and the API's own reference docs
   apiKeys: `${API_BASE_URL}/api/api-keys`,
   apiKeyById: (id) => `${API_BASE_URL}/api/api-keys/${id}`,

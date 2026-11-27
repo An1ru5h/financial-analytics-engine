@@ -16,6 +16,7 @@ import Toast from './components/Toast';
 import WorkflowLibrary from './components/close/WorkflowLibrary';
 import CloseWorkspace from './components/close/CloseWorkspace';
 import ConsolidationWorkspace from './components/consolidation/ConsolidationWorkspace';
+import DocumentLibrary from './components/documents/DocumentLibrary';
 import { onAuthUserChange, completeCustomTokenSignIn } from './firebase';
 import { API_ENDPOINTS, apiFetch } from './config/api';
 
@@ -713,6 +714,11 @@ function App() {
 
               {[
                 {
+                  view: 'documents',
+                  label: 'Documents',
+                  icon: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></>,
+                },
+                {
                   view: 'close',
                   label: 'Monthly close',
                   icon: <><rect x="3" y="4" width="18" height="17" rx="2" /><path d="M3 9h18M8 2v4M16 2v4" /></>,
@@ -926,6 +932,8 @@ function App() {
             />
           ) : currentView === 'consolidation' ? (
             <ConsolidationWorkspace />
+          ) : currentView === 'documents' ? (
+            <DocumentLibrary />
           ) : (
             renderChatArea(isSmallScreen)
           )}
@@ -997,19 +1005,22 @@ function App() {
                 </button>
 
                 {[
+                  { view: 'documents', label: 'Documents' },
                   { view: 'close', label: 'Monthly close' },
                   { view: 'consolidation', label: 'Consolidation' },
                 ].map((item) => (
                   <button
                     key={item.view}
-                    onClick={() => handleOpenView(item.view)}
+                    onClick={() => { handleOpenView(item.view); setIsMobileDrawerOpen(false); }}
                     className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition ${currentView === item.view
                         ? 'bg-slate-100 text-slate-900 font-semibold'
                         : 'text-slate-600 hover:bg-slate-50'
                       }`}
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      {item.view === 'close'
+                      {item.view === 'documents'
+                        ? <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></>
+                        : item.view === 'close'
                         ? <><rect x="3" y="4" width="18" height="17" rx="2" /><path d="M3 9h18M8 2v4M16 2v4" /></>
                         : item.view === 'consolidation'
                         ? <><circle cx="6" cy="6" r="3" /><circle cx="18" cy="6" r="3" /><circle cx="12" cy="18" r="3" /><path d="M8 8l3 7M16 8l-3 7" /></>

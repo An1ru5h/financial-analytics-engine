@@ -22,6 +22,17 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName }) {
   const isTrend = (message.plan?.analysis === 'trend' || message.plan?.group_by?.includes('month')) && message.data?.breakdown?.length > 0;
   const hasDrivers = !hasWaterfall && message.data && message.data.drivers && message.data.drivers.length > 0;
   const hasBreakdown = !isTrend && message.data && message.data.breakdown && message.data.breakdown.length > 0;
+  // Results of an open question: any columns, any rows (see backend app/engine/freeform.py).
+  const openTable = message.data && message.data.table && message.data.table.rows && message.data.table.rows.length > 0
+    ? message.data.table : null;
+  // Document RAG citations (Harvey-like: sources from the document library).
+  const ragSources = message.plan?.analysis === 'document_rag' && message.data?.sources?.length > 0
+    ? message.data.sources : null;
+  // Set by the backend when the user asked for the answer as a document
+  // (app/engine/report.py) — drives the download card rather than new content.
+  const reportSpec = message.data?.report || null;
+  // An unposted journal entry draft (app/engine/je_draft.py).
+  const jeDraft = message.data?.journal_entry || null;
   const hasData = hasWaterfall || isTrend || hasDrivers || hasBreakdown;
 
   // Max value calculation for bar chart proportions
@@ -82,17 +93,76 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName }) {
   const escapeHtml = (s) =>
     String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  const money = (n) => (n == null || isNaN(n) ? '—' : `$${Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+  const titleCase = (s) => String(s).replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+
+  // The figures the narrative refers to belong in the document too — a brief
+  // that says "Marketing was $58,681 unfavourable" without the table behind it
+  // is not something a controller can hand to a board.
+  const briefTableHtml = () => {
+    const table = (caption, headers, rows) => rows.length === 0 ? '' : `
+  <h2>${escapeHtml(caption)}</h2>
+  <table>
+    <thead><tr>${headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${escapeHtml(c)}</td>`).join('')}</tr>`).join('')}</tbody>
+  </table>`;
+
+    if (jeDraft) {
+      return table(
+        `Journal Entry — ${jeDraft.memo} (${jeDraft.entry_date})`,
+        ['Account', 'Debit', 'Credit'],
+        [
+          ...jeDraft.lines.map((l) => [l.account, l.debit ? money(l.debit) : '', l.credit ? money(l.credit) : '']),
+          ['Total', money(jeDraft.total_debit), money(jeDraft.total_credit)],
+        ],
+      );
+    }
+    if (hasWaterfall) {
+      return table('Bridge Steps', ['Step', 'Amount', 'Type'],
+        message.data.waterfall_steps.map((s) => [s.step, money(s.amount !== undefined ? s.amount : s.delta), s.type || '']));
+    }
+    if (hasDrivers) {
+      const dim = titleCase(message.plan?.group_by?.[0] || 'Department');
+      return table('Variance Detail', [dim, 'Actual', 'Budget', 'Variance', 'Variance %'],
+        message.data.drivers.map((d) => {
+          const keyName = Object.keys(d).find((k) => !['actual', 'budget', 'variance', 'variance_percent', 'actual_amount', 'budget_amount', 'department_right'].includes(k));
+          return [d[keyName] || '', money(d.actual ?? d.actual_amount), money(d.budget ?? d.budget_amount),
+            money(d.variance), `${((d.variance_percent || 0) * 100).toFixed(2)}%`];
+        }));
+    }
+    if (hasBreakdown || isTrend) {
+      const dim = isTrend ? 'Period' : titleCase(message.plan?.group_by?.[0] || 'Category');
+      return table(isTrend ? 'Monthly Trend' : 'Breakdown', [dim, 'Amount'],
+        message.data.breakdown.map((r) => {
+          const keyName = Object.keys(r).find((k) => k !== 'amount');
+          return [r[keyName] || '', money(r.amount)];
+        }));
+    }
+    if (openTable) {
+      return table(openTable.title || 'Results', openTable.columns,
+        openTable.rows.slice(0, 200).map((row) => openTable.columns.map((c) => row[c])));
+    }
+    return '';
+  };
+
   const handleExportBrief = () => {
-    const filename = `sidwell_executive_brief_${new Date().toISOString().slice(0, 10)}.html`;
+    const docTitle = reportSpec?.title || 'Executive Financial Intelligence Brief';
+    const slug = docTitle.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+    const filename = `sidwell_${slug}_${new Date().toISOString().slice(0, 10)}.html`;
     const generatedAt = new Date().toLocaleString();
     const traceId = message.audit_metadata?.trace_id || 'AUDIT-TRACE-ACTIVE';
     const warehouse = message.audit_metadata?.target_warehouse || 'Analytics Mart';
+    // The backend appends a "download it below" line for the chat UI. Inside the
+    // downloaded file that sentence points at nothing, so it is dropped here.
+    const narrativeForDocument = reportSpec
+      ? String(message.content).replace(/\n*---\n+\*\*[^*]*\*\* is ready[\s\S]*$/, '').trimEnd()
+      : message.content;
 
     const html = `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8">
-<title>Sidwell Executive Brief</title>
+<title>${escapeHtml(docTitle)}</title>
 <style>
   body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: #1e293b; margin: 0; background: #f8fafc; }
   .page { max-width: 760px; margin: 0 auto; padding: 48px 32px; }
@@ -104,13 +174,18 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName }) {
   h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 0.06em; color: #475569; margin: 28px 0 10px; }
   .content { white-space: pre-wrap; font-size: 14px; line-height: 1.6; }
   pre { background: #0f172a; color: #cbd5e1; padding: 14px 16px; border-radius: 8px; font-size: 12px; overflow-x: auto; white-space: pre-wrap; }
-  @media print { body { background: #fff; } }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 4px; }
+  th { text-align: left; font-weight: 600; color: #475569; border-bottom: 1.5px solid #cbd5e1; padding: 7px 10px 7px 0; }
+  td { padding: 7px 10px 7px 0; border-bottom: 1px solid #e2e8f0; }
+  th + th, td + td { text-align: right; }
+  tbody tr:last-child td { font-weight: 600; border-bottom: 1.5px solid #cbd5e1; }
+  @media print { body { background: #fff; } .page { padding: 0; } }
 </style>
 </head>
 <body>
 <div class="page">
   <div class="letterhead">
-    <h1>SIDWELL — Executive Financial Intelligence Brief</h1>
+    <h1>SIDWELL &middot; ${escapeHtml(docTitle.toUpperCase())}</h1>
     <div class="meta">Generated ${escapeHtml(generatedAt)}<br>Trace ${escapeHtml(traceId)}</div>
   </div>
   <div class="context">
@@ -120,7 +195,8 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName }) {
   </div>
 
   <h2>Executive Findings &amp; Decision Framework</h2>
-  <div class="content">${escapeHtml(message.content)}</div>
+  <div class="content">${escapeHtml(narrativeForDocument)}</div>
+  ${briefTableHtml()}
 
   ${message.pushdown_sql ? `<h2>In-Warehouse Pushdown SQL (Lineage Proof)</h2><pre>${escapeHtml(message.pushdown_sql)}</pre>` : ''}
   ${message.plan ? `<h2>Deterministic DSL Execution Plan</h2><pre>${escapeHtml(JSON.stringify(message.plan, null, 2))}</pre>` : ''}
@@ -148,6 +224,52 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName }) {
             {message.content}
           </ReactMarkdown>
         </div>
+
+        {/* Unposted journal entry draft — review surface, not a posting control. */}
+        {jeDraft && (
+          <div className="bg-white border border-gray-200 rounded-xl overflow-hidden mb-5 shadow-sm">
+            <div className="bg-gray-50 px-4 py-3 border-b border-gray-200 flex flex-wrap justify-between items-center gap-2">
+              <div className="min-w-0">
+                <h4 className="font-medium text-sm text-gray-700 truncate">{jeDraft.memo}</h4>
+                <p className="text-[11px] text-gray-500 mt-0.5">{jeDraft.entry_date} · {jeDraft.draft_id}</p>
+              </div>
+              <span className={`text-[11px] font-semibold px-2 py-1 rounded-md border ${jeDraft.balanced
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : 'bg-red-50 text-red-700 border-red-200'}`}>
+                {jeDraft.balanced ? 'Balanced' : 'Does not balance'}
+              </span>
+            </div>
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-[11px] uppercase tracking-wide text-gray-500 border-b border-gray-200">
+                  <th className="text-left font-semibold px-4 py-2">Account</th>
+                  <th className="text-right font-semibold px-4 py-2">Debit</th>
+                  <th className="text-right font-semibold px-4 py-2">Credit</th>
+                </tr>
+              </thead>
+              <tbody>
+                {jeDraft.lines.map((line, i) => (
+                  <tr key={i} className="border-b border-gray-100">
+                    <td className="px-4 py-2.5 text-gray-800">
+                      {line.account}
+                      {line.reason && <span className="block text-[11px] text-gray-500 mt-0.5">{line.reason}</span>}
+                    </td>
+                    <td className="px-4 py-2.5 text-right tabular-nums text-gray-800">{line.debit ? money(line.debit) : ''}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums text-gray-800">{line.credit ? money(line.credit) : ''}</td>
+                  </tr>
+                ))}
+                <tr className="bg-gray-50 font-semibold">
+                  <td className="px-4 py-2.5 text-gray-700">Total</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums text-gray-900">{money(jeDraft.total_debit)}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums text-gray-900">{money(jeDraft.total_credit)}</td>
+                </tr>
+              </tbody>
+            </table>
+            <div className="px-4 py-2.5 bg-amber-50 border-t border-amber-200 text-[11px] text-amber-800">
+              Draft only — nothing has been posted to the ledger.
+            </div>
+          </div>
+        )}
 
         {/* Data Visualization Container */}
         {hasData && (
@@ -377,6 +499,81 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName }) {
           </div>
         )}
 
+        {ragSources && (
+          <div className="mt-3 border border-blue-100 rounded-xl bg-blue-50/60 px-4 py-3">
+            <div className="text-xs font-semibold text-blue-700 mb-2 flex items-center gap-1.5">
+              <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+              Sources
+            </div>
+            <ul className="space-y-1">
+              {ragSources.map((s, i) => (
+                <li key={i} className="text-xs text-blue-800 flex items-start gap-1.5">
+                  <span className="text-blue-400 mt-0.5">•</span>
+                  <span>
+                    <span className="font-medium">{s.document_name}</span>
+                    {s.page_or_section && <span className="text-blue-600"> — {s.page_or_section}</span>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {openTable && (
+          <div className="mt-3 border border-gray-100 rounded-xl overflow-x-auto bg-white">
+            {openTable.title && <div className="px-4 pt-3 text-xs font-semibold text-gray-500">{openTable.title}</div>}
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="text-gray-500 border-b border-gray-100">
+                  {openTable.columns.map((c) => <th key={c} className="px-4 py-2 font-medium whitespace-nowrap">{c}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {openTable.rows.slice(0, 50).map((row, idx) => (
+                  <tr key={idx} className="border-b border-gray-50 last:border-0">
+                    {openTable.columns.map((c) => {
+                      const v = row[c];
+                      const isNum = typeof v === 'number';
+                      return (
+                        <td key={c} className={`px-4 py-2 ${isNum ? 'text-right tabular-nums text-gray-700' : 'text-gray-900'}`}>
+                          {v == null ? '—' : isNum ? v.toLocaleString(undefined, { maximumFractionDigits: 2 }) : String(v)}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {openTable.rows.length > 50 && (
+              <div className="px-4 py-2 text-xs text-gray-500">Showing 50 of {openTable.rows.length} rows.</div>
+            )}
+          </div>
+        )}
+
+        {/* A document was explicitly asked for, so the download leads rather than
+            sitting as one more small button in the footer row. */}
+        {reportSpec && (
+          <div className="mb-5 border border-blue-200 bg-blue-50/60 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
+              <svg className="shrink-0 mt-0.5 text-blue-600" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-slate-900 truncate">{reportSpec.title}</p>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Formatted document with the narrative and the figures behind it
+                  {reportSpec.org_name ? ` · ${reportSpec.org_name}` : ''}
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={handleExportBrief}
+              className="shrink-0 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-lg transition-colors flex items-center gap-1.5 shadow-sm"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              Download
+            </button>
+          </div>
+        )}
+
         {/* Calculation / Evidence Actions & Brief Export — only for real analysis results, not plain text/error replies */}
         {(message.plan || hasData) && (
         <div className="pt-2 space-y-3">
@@ -391,6 +588,8 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName }) {
               </button>
             )}
 
+            {/* Suppressed when the download card above already offers this. */}
+            {!reportSpec && (
             <button
               onClick={handleExportBrief}
               title="Export complete decision brief and SQL lineage"
@@ -399,6 +598,7 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName }) {
               <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
               Export Executive Brief (.html)
             </button>
+            )}
           </div>
 
           {showEvidence && (

@@ -14,6 +14,7 @@ from app.db.session import get_db
 from app.core.auth import get_current_user
 from app.core.config import settings
 from app.core.rate_limit import check_rate_limit
+from app.engine.events import NULL, EventSink
 from app.engine.orchestrator import Orchestrator
 from app.engine.resolver import get_dataset_context
 
@@ -91,7 +92,9 @@ def _persist(db: Session, user: models.User, req: ChatRequest, result: dict):
         logger.exception("Failed to persist chat message for org_id=%s session_id=%s", user.org_id, req.session_id)
 
 
-def _route(db: Session, user: models.User, req: ChatRequest) -> tuple[dict, Optional[str]]:
+def _route(
+    db: Session, user: models.User, req: ChatRequest, events: EventSink = NULL
+) -> tuple[dict, Optional[str]]:
     """Answer the question, returning (result, dataset_label).
 
     Priority (no dataset_id selected):
@@ -138,18 +141,23 @@ def _route(db: Session, user: models.User, req: ChatRequest) -> tuple[dict, Opti
         "Sample Data" if ctx.is_legacy_financial else ctx.dataset.display_name
     )
     try:
-        return Orchestrator(db).execute_and_explain(req.message, dataset_ctx=ctx), label
+        return (
+            Orchestrator(db, events=events).execute_and_explain(req.message, dataset_ctx=ctx),
+            label,
+        )
     except Exception:
         logger.exception("Chat orchestration failed for org_id=%s dataset_id=%s", user.org_id, req.dataset_id)
         raise HTTPException(status_code=502, detail="Analysis failed — please try again in a moment.")
 
 
-def _answer(db: Session, user: models.User, req: ChatRequest) -> dict:
+def _answer(
+    db: Session, user: models.User, req: ChatRequest, events: EventSink = NULL
+) -> dict:
     """Answer the question, packaging it as a document when one was asked for."""
     from app.engine import report
 
     wants_report = report.is_report_request(req.message)
-    result, dataset_label = _route(db, user, req)
+    result, dataset_label = _route(db, user, req, events)
     if wants_report:
         org = db.query(models.Organization).filter(models.Organization.id == user.org_id).first()
         report.decorate(result, req.message, dataset_label, org.name if org else None)

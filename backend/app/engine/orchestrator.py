@@ -10,6 +10,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.engine.calculations import FinanceEngine, FinancialAnalysisPlan, PlanValidationError as LegacyPlanValidationError
+from app.engine.events import NULL, EventSink
 from app.engine.executor import QueryExecutor, PlanValidationError
 from app.engine.planner import generate_plan
 from app.engine.resolver import DatasetContext
@@ -42,8 +43,13 @@ def _describe_legacy_sql(plan: FinancialAnalysisPlan) -> str:
 
 
 class Orchestrator:
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, events: EventSink = NULL):
+        # `events` is how this pipeline reports its progress. The default sink
+        # does nothing, which is what keeps the non-streaming callers --
+        # POST /api/chat/message, the public API, the MCP server -- exactly as
+        # they were. See app/engine/events.py.
         self.db = db
+        self.events = events
         self.engine = FinanceEngine(db)
 
     # ------------------------------------------------------------------
@@ -65,7 +71,7 @@ class Orchestrator:
             connector=ctx.connector,
             data_source_name=ctx.data_source.name,
         )
-        plan, used_fallback = generate_plan(executor, question)
+        plan, used_fallback = generate_plan(executor, question, events=self.events)
         fallback_note = (
             " (This answer used a simplified keyword-based interpretation of "
             "your question. Please double-check it against the data below.)"

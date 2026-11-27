@@ -10,6 +10,7 @@ import os
 import polars as pl
 from app.core import llm
 
+from app.engine.events import NULL, EventSink
 from app.engine.plan import AnalysisPlan
 
 logger = logging.getLogger(__name__)
@@ -125,7 +126,9 @@ def _heuristic_plan(executor, question: str) -> AnalysisPlan:
 PLANNER_ATTEMPTS = 2
 
 
-def generate_plan(executor, question: str) -> tuple[AnalysisPlan, bool]:
+def generate_plan(
+    executor, question: str, events: EventSink = NULL
+) -> tuple[AnalysisPlan, bool]:
     """Returns (plan, used_fallback). `used_fallback` is True when the LLM
     planner failed and a keyword heuristic was used instead — callers should
     surface this to the user rather than presenting the result as if the

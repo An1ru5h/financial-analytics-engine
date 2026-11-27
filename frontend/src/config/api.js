@@ -3,6 +3,7 @@
 // relative URLs (/api/...) are routed seamlessly to the FastAPI backend.
 
 import { getIdToken } from '../firebase';
+import { createSSEParser } from './sse';
 
 const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || (process.env.NODE_ENV === 'production' ? 'https://sidwell-backend.onrender.com' : 'http://localhost:8000');
 
@@ -148,6 +149,105 @@ export async function apiFetch(url, { method = 'GET', body, headers = {} } = {})
     throw err;
   }
   return data;
+}
+
+/**
+ * How long to wait for *any* byte before deciding the stream is dead.
+ * The backend sends a keep-alive comment every 15s even while a long step is
+ * running, so silence for three times that long means the connection is gone,
+ * not that the server is thinking.
+ */
+const STREAM_IDLE_MS = 45000;
+
+function streamStalled() {
+  const err = new Error('The connection to the Sidwell server stopped responding.');
+  err.status = 0;
+  err.isNetworkError = true;
+  return err;
+}
+
+async function errorFromResponse(res) {
+  const text = await res.text().catch(() => '');
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = text;
+  }
+  const detail = (data && data.detail) || res.statusText || 'Request failed';
+  const message = typeof detail === 'string' ? detail : (detail && detail.message) || JSON.stringify(detail);
+  const err = new Error(message);
+  err.status = res.status;
+  err.detail = detail;
+  return err;
+}
+
+/**
+ * POST and read a Server-Sent Event stream, calling `onEvent` once per event.
+ *
+ * `EventSource` cannot be used here: it only does GET and cannot carry an
+ * Authorization header, and this endpoint needs both POST and the Firebase
+ * token. So the body is read with a stream reader and framed by
+ * `createSSEParser`.
+ *
+ * Resolves when the server closes the stream. Rejects on a transport failure,
+ * on a non-2xx (with the same Error shape `apiFetch` throws, so a 429 or 503
+ * is distinguishable by `.status`), or on `signal` being aborted. A caller
+ * that has not yet seen an event can safely fall back to the plain endpoint.
+ */
+export async function apiStream(url, { body, onEvent, signal, idleMs = STREAM_IDLE_MS } = {}) {
+  const token = await getIdToken();
+  let res;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(body),
+      signal,
+    });
+  } catch (err) {
+    if (err && err.name === 'AbortError') throw err;
+    throw networkError();
+  }
+
+  if (!res.ok) throw await errorFromResponse(res);
+  // No readable body means this environment cannot stream at all (an old
+  // browser, or a proxy that buffered the whole response). Treated as a
+  // transport failure so the caller falls back rather than hanging.
+  if (!res.body || typeof res.body.getReader !== 'function') throw streamStalled();
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  const parser = createSSEParser(onEvent);
+
+  const readOrStall = () => {
+    let timer;
+    const stall = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(streamStalled()), idleMs);
+    });
+    return Promise.race([reader.read(), stall]).finally(() => clearTimeout(timer));
+  };
+
+  try {
+    for (;;) {
+      const { done, value } = await readOrStall();
+      if (done) break;
+      parser.push(decoder.decode(value, { stream: true }));
+    }
+    parser.push(decoder.decode());
+    parser.flush();
+  } finally {
+    // Tell the server we have stopped reading. Harmless if already finished.
+    try {
+      await reader.cancel();
+    } catch {
+      /* the stream was already closed */
+    }
+  }
 }
 
 /** POST JSON (or GET, when body is undefined) and save the binary response (CSV/XLSX) as a download. */

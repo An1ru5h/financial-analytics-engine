@@ -1,4 +1,4 @@
-# 📊 Sidwell — Financial Analytics & Budget Variance Platform
+# 📊 Sidwell
 
 [![Python](https://img.shields.io/badge/Python-3.10+-blue.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.100+-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)

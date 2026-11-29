@@ -17,6 +17,7 @@ import WorkflowLibrary from './components/close/WorkflowLibrary';
 import CloseWorkspace from './components/close/CloseWorkspace';
 import ConsolidationWorkspace from './components/consolidation/ConsolidationWorkspace';
 import DocumentLibrary from './components/documents/DocumentLibrary';
+import useActivityFeed from './hooks/useActivityFeed';
 import { onAuthUserChange, completeCustomTokenSignIn } from './firebase';
 import { API_ENDPOINTS, apiFetch, apiStream } from './config/api';
 
@@ -78,6 +79,10 @@ function App() {
   const [isDeleteAllModalOpen, setIsDeleteAllModalOpen] = useState(false);
   const [isArchivedModalOpen, setIsArchivedModalOpen] = useState(false);
   const [toast, setToast] = useState({ message: null, undoAction: null });
+  // The app's one poll. It only runs for a signed-in session, and it pauses
+  // itself while the tab is hidden -- a tab left open for a week must not
+  // keep waking a free-tier backend.
+  const { dataVersion, lastSync } = useActivityFeed({ enabled: Boolean(user) });
 
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
   const [isApiKeysOpen, setIsApiKeysOpen] = useState(false);
@@ -103,6 +108,42 @@ function App() {
       /* backend not reachable yet */
     }
   };
+
+  /**
+   * A sync finished. Say so, and mark the answers it affects -- do not change
+   * them.
+   *
+   * Nothing is re-run automatically. Silently replacing numbers under someone
+   * who is reading them, with an audit trail beside them that described the old
+   * ones, would undo the whole point of this product. So the answer stands, it
+   * is labelled, and re-running is the reader's decision.
+   *
+   * The match is per source: an answer is only stale if the source that just
+   * synced is the one its data came from (audit_metadata.data_source_id) and
+   * the sync is newer than the data the answer used.
+   */
+  useEffect(() => {
+    if (!lastSync) return;
+    const when = lastSync.created_at || null;
+    const summary = lastSync.summary || null;
+    setToast({
+      message: summary ? `Data refreshed — ${summary}` : 'Data refreshed from a connected source',
+      undoAction: null,
+    });
+    setDatasets([]);
+    loadDatasets();
+    setMessages((prev) => prev.map((m) => {
+      const audit = m.audit_metadata;
+      if (!audit || !audit.data_as_of) return m;                    // not built on synced data
+      if (lastSync.data_source_id == null) return m;                // can't tell: don't claim
+      if (audit.data_source_id !== lastSync.data_source_id) return m;
+      if (when && new Date(when) <= new Date(audit.data_as_of)) return m;
+      return { ...m, dataStale: { when, summary } };
+    }));
+    // loadDatasets is stable in practice and re-running on its identity would
+    // refetch on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastSync]);
 
   const STORAGE_KEY = 'sidwell_conversations';
 
@@ -702,6 +743,7 @@ function App() {
                   datasetLabel={datasets.find((d) => d.id === selectedDatasetId)?.display_name}
                   orgName={me?.org_name}
                   onRetry={handleRetryMessage}
+                  onRerun={handleRetryMessage}
                 />
               ))}
 
@@ -1063,6 +1105,7 @@ function App() {
               user={user}
               authReady={authReady}
               onDataChanged={loadDatasets}
+              dataVersion={dataVersion}
               oauthResult={oauthResult}
               onOAuthResultHandled={() => setOauthResult(null)}
               onNavigateToChat={(prompt, datasetId) => {

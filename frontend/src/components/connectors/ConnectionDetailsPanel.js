@@ -28,6 +28,28 @@ const FREQUENCIES = [
   ['weekly', 'Every week'],
 ];
 
+/**
+ * Sub-hourly rates, offered only for direct SQL sources.
+ *
+ * Every sync re-reads the whole table and replaces it -- there is no cursor --
+ * so a 5-minute schedule against QuickBooks, Xero or NetSuite would meet the
+ * provider's rate limit, and five failures in a row auto-pause the schedule.
+ * The visible result would be sync quietly stopping, which is worse than not
+ * offering it. The backend refuses these for the same reason
+ * (sub_hourly_refusal in app/tasks/pull.py); this just does not dangle them.
+ */
+const SUB_HOURLY = [
+  ['5min', 'Every 5 minutes'],
+  ['15min', 'Every 15 minutes'],
+];
+const SQL_KINDS = new Set(['postgres', 'postgresql', 'mysql', 'sqlite']);
+
+export function frequencyOptions(sourceKind) {
+  return SQL_KINDS.has(String(sourceKind || '').toLowerCase())
+    ? [...SUB_HOURLY, ...FREQUENCIES]
+    : FREQUENCIES;
+}
+
 const Section = ({ title, children, aside }) => (
   <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3">
     <div className="flex items-center justify-between gap-2">
@@ -493,7 +515,9 @@ export default function ConnectionDetailsPanel({
                     onChange={(e) => setSchedDraft((d) => ({ ...d, frequency: e.target.value }))}
                     className="w-full border border-slate-200 rounded-lg px-2 py-1.5 text-xs bg-white"
                   >
-                    {FREQUENCIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                    {frequencyOptions(connection?.kind).map(([v, l]) => (
+                      <option key={v} value={v}>{l}</option>
+                    ))}
                   </select>
                 </div>
                 <label className="sm:col-span-2 flex items-center gap-2 text-xs text-slate-700">

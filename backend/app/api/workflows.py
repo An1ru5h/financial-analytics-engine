@@ -29,6 +29,8 @@ def get_activity_events(
     data_source_id: Optional[int] = Query(None),
     workflow_id: Optional[int] = Query(None),
     limit: int = Query(50, ge=1, le=200),
+    since_id: Optional[int] = Query(
+        None, ge=0, description="Only events newer than this id. For polling."),
     db: Session = Depends(get_db),
     user: models.User = Depends(get_current_user),
 ):
@@ -39,6 +41,7 @@ def get_activity_events(
         data_source_id=data_source_id,
         workflow_id=workflow_id,
         limit=limit,
+        since_id=since_id,
     )
     return {
         "events": [

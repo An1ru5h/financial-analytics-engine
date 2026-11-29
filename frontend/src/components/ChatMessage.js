@@ -3,7 +3,22 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import PipelineStages from './PipelineStages';
 
-function ChatMessage({ message, isMobile = false, datasetLabel, orgName, onRetry }) {
+/** "4 min ago" / "2 Nov, 09:14". Never "live": nothing here is. */
+function fmtWhen(iso) {
+  if (!iso) return 'Not reported';
+  const t = new Date(iso);
+  if (Number.isNaN(t.getTime())) return 'Not reported';
+  const mins = Math.round((Date.now() - t.getTime()) / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins} min ago`;
+  if (mins < 24 * 60) return `${Math.round(mins / 60)} h ago`;
+  return t.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
+// `onRerun` is called when the reader asks for a stale answer to be run again.
+// An answer is never re-run automatically: changing numbers under someone who
+// is reading them is the opposite of what this product is for.
+function ChatMessage({ message, isMobile = false, datasetLabel, orgName, onRetry, onRerun }) {
   const isUser = message.role === 'user';
   const [showEvidence, setShowEvidence] = useState(false);
   const [viewMode, setViewMode] = useState('chart'); // 'chart' or 'table'
@@ -248,6 +263,29 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName, onRetry
           <p className="text-xs text-slate-500 -mt-3 mb-5">
             Stopped. The text above is as far as the explanation got.
           </p>
+        )}
+
+        {/* The data behind this answer was replaced after it ran. The numbers
+            above are not changed and not re-run: they are what the data said
+            when the question was asked, which is the only thing the audit
+            trail below can vouch for. Re-running is the reader's decision. */}
+        {message.dataStale && !message.error && (
+          <div className="mb-5 border border-sky-200 bg-sky-50 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-sky-900 min-w-0">
+              <span className="font-semibold">The data behind this answer has been re-synced</span>
+              {message.dataStale.when ? ` ${fmtWhen(message.dataStale.when)}` : ''}
+              {message.dataStale.summary ? ` — ${message.dataStale.summary}` : ''}
+              . These figures are from the earlier sync.
+            </p>
+            {onRerun && message.question && (
+              <button
+                onClick={() => onRerun(message.question)}
+                className="shrink-0 text-xs font-semibold text-sky-900 bg-white hover:bg-sky-100 px-3 py-1.5 rounded-lg transition-colors border border-sky-300"
+              >
+                Run it again
+              </button>
+            )}
+          </div>
         )}
 
         {/* A failure must not look like an answer. Before this, a network error
@@ -693,6 +731,19 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName, onRetry
                     {message.audit_metadata?.summary_rows_returned != null
                       ? `${message.audit_metadata.summary_rows_returned} aggregated sums`
                       : 'Not reported'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block text-[10px] uppercase">Data As Of</span>
+                  {/* Every number carries its age. A synced copy reports the
+                      sync that wrote it; a live table reports that it was read
+                      at query time. Those are different claims, so neither
+                      borrows the other's wording, and an unknown age says so
+                      rather than showing a plausible date. */}
+                  <span className="text-slate-300">
+                    {message.audit_metadata?.data_as_of
+                      ? `${fmtWhen(message.audit_metadata.data_as_of)} (last sync)`
+                      : (message.audit_metadata?.data_freshness || 'Not reported')}
                   </span>
                 </div>
                 <div>

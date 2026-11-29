@@ -77,14 +77,19 @@ def sync_jobs_from_db() -> None:
 
 def _schedule_job(sched: BackgroundScheduler, pull: "models.ScheduledPull") -> None:
     interval = FREQUENCIES[pull.frequency]
+    seconds = int(interval.total_seconds())
+    # The grace period has to stay under the interval. At a flat 300s a
+    # restart could fire several catch-up runs of a 5-minute schedule back to
+    # back, each a full table replace.
+    grace = min(300, max(1, seconds // 2))
     sched.add_job(
         run_pull,
-        trigger=IntervalTrigger(seconds=int(interval.total_seconds())),
+        trigger=IntervalTrigger(seconds=seconds),
         args=[pull.id],
         id=_job_id(pull.id),
         replace_existing=True,
         next_run_time=pull.next_run or datetime.utcnow(),
         max_instances=1,
         coalesce=True,
-        misfire_grace_time=300,
+        misfire_grace_time=grace,
     )

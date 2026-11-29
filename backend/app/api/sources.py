@@ -15,7 +15,7 @@ from app.core.crypto import decrypt, encrypt
 from app.db import models
 from app.db.session import get_db
 from app.engine.resolver import ensure_sample_source
-from app.tasks.pull import FREQUENCIES, run_pull
+from app.tasks.pull import FREQUENCIES, run_pull, sub_hourly_refusal
 from app.tasks.scheduler import sync_jobs_from_db
 from app.workflows import activity
 
@@ -57,7 +57,7 @@ class TestRequest(BaseModel):
 
 class ScheduleRequest(BaseModel):
     table_name: str
-    frequency: str  # hourly | daily | weekly
+    frequency: str  # 5min | 15min | hourly | daily | weekly
     is_active: bool = True
 
     @field_validator("frequency")
@@ -300,6 +300,11 @@ def create_or_update_schedule(
             status_code=400,
             detail=f"'{src.kind}' sources have no live table to re-pull on a schedule.",
         )
+    # Checked here rather than on the model: whether a frequency is safe
+    # depends on the source, which the request body does not know about.
+    refusal = sub_hourly_refusal(req.frequency, src.kind)
+    if refusal:
+        raise HTTPException(status_code=400, detail=refusal)
 
     pull = (
         db.query(models.ScheduledPull)

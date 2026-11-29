@@ -121,3 +121,95 @@ describe('ChatMessage when the answer failed', () => {
     expect(screen.queryByText(AUDIT_BUTTON)).not.toBeInTheDocument();
   });
 });
+
+/**
+ * When the data behind an answer is replaced.
+ *
+ * The rule: say so, never act on it. Re-running the question silently and
+ * swapping the figures would leave the reader looking at numbers they did not
+ * ask for, beside an audit trail that describes a different run. The answer
+ * stands, it is labelled, and re-running is the reader's decision.
+ */
+describe('an answer whose data has been re-synced', () => {
+  const stale = {
+    ...answered,
+    question: 'Why is opex up?',
+    dataStale: { when: new Date(Date.now() - 4 * 60000).toISOString(), summary: 'Widgets DB: 1,284 rows' },
+  };
+
+  it('says the data moved on, and that the figures are from the earlier sync', () => {
+    render(<ChatMessage message={stale} />);
+    expect(screen.getByText(/has been re-synced/)).toBeInTheDocument();
+    expect(screen.getByText(/4 min ago/)).toBeInTheDocument();
+    expect(screen.getByText(/from the earlier sync/)).toBeInTheDocument();
+  });
+
+  it('leaves the answer and its numbers exactly as they were', () => {
+    render(<ChatMessage message={stale} />);
+    // The prose and the audit surface are untouched: the run that produced
+    // them is still the run the audit trail describes.
+    expect(screen.getByText(/Operating expenses are/)).toBeInTheDocument();
+    expect(screen.getByText(AUDIT_BUTTON)).toBeInTheDocument();
+  });
+
+  it('re-runs only when the reader asks', () => {
+    const onRerun = jest.fn();
+    render(<ChatMessage message={stale} onRerun={onRerun} />);
+    expect(onRerun).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run it again' }));
+    expect(onRerun).toHaveBeenCalledWith('Why is opex up?');
+  });
+
+  it('does not add a stale notice on top of a failure', () => {
+    render(
+      <ChatMessage
+        message={{
+          role: 'assistant',
+          content: '',
+          error: { message: 'Cannot reach the Sidwell server.', retryable: true },
+          dataStale: { when: null, summary: null },
+        }}
+      />
+    );
+    expect(screen.queryByText(/has been re-synced/)).not.toBeInTheDocument();
+    expect(screen.getByText(/didn't finish/)).toBeInTheDocument();
+  });
+
+  it('shows no stale notice for an answer nothing has re-synced', () => {
+    render(<ChatMessage message={answered} />);
+    expect(screen.queryByText(/has been re-synced/)).not.toBeInTheDocument();
+  });
+});
+
+describe('the age of the data behind an answer', () => {
+  const auditOpen = (message) => {
+    render(<ChatMessage message={message} />);
+    fireEvent.click(screen.getByText(AUDIT_BUTTON));
+  };
+
+  it('reports the sync that wrote the rows it used', () => {
+    auditOpen({
+      ...answered,
+      audit_metadata: {
+        ...answered.audit_metadata,
+        data_as_of: new Date(Date.now() - 12 * 60000).toISOString(),
+        data_freshness: 'last scheduled sync',
+      },
+    });
+    expect(screen.getByText(/12 min ago \(last sync\)/)).toBeInTheDocument();
+  });
+
+  it('says a live table was read at query time rather than giving it an age', () => {
+    auditOpen({
+      ...answered,
+      audit_metadata: { ...answered.audit_metadata, data_as_of: null, data_freshness: 'read live at query time' },
+    });
+    expect(screen.getByText('read live at query time')).toBeInTheDocument();
+  });
+
+  it('says nothing was reported rather than showing a plausible date', () => {
+    auditOpen(answered);
+    expect(screen.getByText('Data As Of').parentElement.textContent).toContain('Not reported');
+  });
+});

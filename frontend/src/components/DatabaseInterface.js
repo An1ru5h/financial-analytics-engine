@@ -50,6 +50,9 @@ const DatabaseInterface = ({
   onRequestSignIn,
   onNavigateToChat,
   onDataChanged,
+  // Incremented by App's activity poll whenever a scheduled sync replaces
+  // rows, so the preview below refetches instead of showing the last sync's.
+  dataVersion = 0,
   oauthResult = null,
   onOAuthResultHandled,
 }) => {
@@ -315,15 +318,24 @@ const DatabaseInterface = ({
   const [previewRows, setPreviewRows] = useState([]);
   const [previewBusy, setPreviewBusy] = useState(false);
 
+  // dataVersion is in the deps because a scheduled sync replaces the rows
+  // this preview is showing. Without it the effect never re-ran, so the panel
+  // kept displaying the previous sync's rows indefinitely -- a cosmetic nit at
+  // a daily cadence and wrong data at a 15-minute one. The rows are cleared
+  // first so a slow refetch shows nothing rather than the old numbers.
   useEffect(() => {
-    if (!previewId) return;
+    if (!previewId) {
+      setPreviewRows([]);
+      return;
+    }
+    setPreviewRows([]);
     setPreviewBusy(true);
     apiFetch(API_ENDPOINTS.datasetPreview(previewId, 50))
       .then((rows) => setPreviewRows(rows || []))
       .catch((e) => notify(`Preview failed: ${e.message}`, 'error'))
       .finally(() => setPreviewBusy(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [previewId]);
+  }, [previewId, dataVersion]);
 
   const realSources = sources.filter((s) => s.kind !== 'sample');
 

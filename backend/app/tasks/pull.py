@@ -26,10 +26,41 @@ from app.ingestion.loader import sanitize_identifier
 logger = logging.getLogger("sidwell.tasks.pull")
 
 FREQUENCIES = {
+    "5min": timedelta(minutes=5),
+    "15min": timedelta(minutes=15),
     "hourly": timedelta(hours=1),
     "daily": timedelta(days=1),
     "weekly": timedelta(weeks=1),
 }
+
+# Anything faster than hourly is only offered where a pull is cheap: a full
+# read_table with if_exists="replace" every five minutes against QuickBooks,
+# Xero or NetSuite will meet the provider's rate limit, and five failures in a
+# row auto-pause the schedule (MAX_CONSECUTIVE_FAILURES below) -- so the
+# visible result of allowing it would be sync silently stopping. Direct SQL
+# sources have no such limit and no per-call cost.
+SUB_HOURLY = frozenset({"5min", "15min"})
+
+
+def sub_hourly_refusal(frequency: str, source_kind: str):
+    """Why this source may not be pulled this often, or None when it may.
+
+    An allow-list, not a deny-list: a connector added later is refused until
+    someone decides it is cheap enough, rather than quietly inheriting a
+    5-minute schedule against a metered API.
+    """
+    from app.connectors.factory import SQL_KINDS  # local: avoids a load cycle
+
+    if frequency not in SUB_HOURLY:
+        return None
+    if (source_kind or "").lower() in SQL_KINDS:
+        return None
+    return (
+        f"A {FREQUENCIES[frequency].seconds // 60}-minute sync isn't available for "
+        f"'{source_kind}'. Each sync re-reads the whole table, which would hit the "
+        "provider's rate limit and auto-pause the schedule after five failures. "
+        "Hourly is the fastest safe option here."
+    )
 
 MAX_RETRIES = 3
 RETRY_BACKOFF_SECONDS = 5  # linear backoff: 5s, 10s between attempts
@@ -58,7 +89,8 @@ def _read_with_retries(connector, table_name: str):
     raise last_exc
 
 
-def _upsert_staging_dataset(db, pull: models.ScheduledPull, physical_name: str, columns: list) -> None:
+def _upsert_staging_dataset(db, pull: models.ScheduledPull, physical_name: str, columns: list,
+                            row_count: int = None, refreshed_at=None) -> None:
     """Find-or-create the Dataset for this staging table and replace its
     Fields to match the columns just pulled. Schema drift is handled by
     recreating the Field rows, not diffing -- simplest correct behaviour."""
@@ -89,6 +121,10 @@ def _upsert_staging_dataset(db, pull: models.ScheduledPull, physical_name: str, 
         db.flush()
 
     ds.schema_snapshot_json = {"columns": columns}
+    # How old the data behind an answer is, recorded where a chat answer can
+    # cite it. Both values come from the pull that just finished.
+    ds.last_refreshed_at = refreshed_at
+    ds.row_count = row_count
     for c in columns:
         db.add(
             models.Field(
@@ -128,7 +164,8 @@ def run_pull(pull_id: int, manual: bool = False) -> None:
                 {"name": col, "type": normalize_type(str(dtype))}
                 for col, dtype in zip(pdf.columns, pdf.dtypes)
             ]
-            _upsert_staging_dataset(db, pull, physical_name, columns)
+            _upsert_staging_dataset(db, pull, physical_name, columns,
+                                    row_count=len(pdf), refreshed_at=now)
 
             pull.staging_table_name = physical_name
             synced_rows = len(pdf)

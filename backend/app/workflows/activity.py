@@ -79,11 +79,20 @@ def list_events(
     data_source_id: Optional[int] = None,
     workflow_id: Optional[int] = None,
     limit: int = 50,
+    since_id: Optional[int] = None,
 ) -> List[models.ActivityEvent]:
-    """Return recent activity events, newest first."""
+    """Return recent activity events, newest first.
+
+    `since_id` returns only events newer than that id, which is what a poller
+    wants: it cannot miss an event the way a timestamp cursor can when two
+    events share a second, and it stays cheap no matter how long a tab is left
+    open. Ids are monotonic, so "newer" is well defined.
+    """
     q = db.query(models.ActivityEvent).filter(models.ActivityEvent.org_id == org_id)
     if data_source_id is not None:
         q = q.filter(models.ActivityEvent.data_source_id == data_source_id)
     if workflow_id is not None:
         q = q.filter(models.ActivityEvent.workflow_id == workflow_id)
+    if since_id is not None:
+        q = q.filter(models.ActivityEvent.id > since_id)
     return q.order_by(models.ActivityEvent.created_at.desc()).limit(limit).all()

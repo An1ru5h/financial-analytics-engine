@@ -151,6 +151,12 @@ class Dataset(Base):
     display_name = Column(String, nullable=False)
     kind = Column(String, default="table")  # table | view | file
     schema_snapshot_json = Column(JSON, default=dict)  # raw introspection result
+    # When a scheduled pull last replaced this dataset's rows, and how many it
+    # wrote. Set only for kind == "staging": a live table is read at query
+    # time, so its data is as of the query, not as of a pull. Null therefore
+    # means "not refreshed on a schedule", never "unknown age".
+    last_refreshed_at = Column(DateTime)
+    row_count = Column(Integer)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     data_source = relationship("DataSource", back_populates="datasets")

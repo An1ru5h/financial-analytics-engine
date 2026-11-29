@@ -225,6 +225,28 @@ def run_close(db: Session, period: models.ClosePeriod, user: Optional[models.Use
         run = db.get(models.CloseRun, run.id)
         run.status = "failed"
         run.error = str(e)[:2000]
+    # The run's work is committed first, with the row still saying "running".
+    # Two reasons, and the order matters for both: the approve phase is counted
+    # from the rows this commit writes, and a poller that saw "succeeded"
+    # before the progress was complete would stop polling and never see the
+    # last phase. So the status is the last thing to change.
+    outcome, error = run.status, run.error
+    run.status = "running"
+    db.commit()
+
+    # Approve is a person's step, not the engine's, so it is reported for what
+    # it is: what the run left for a human, counted from the rows just saved.
+    if outcome == "succeeded":
+        open_exceptions = [e for e in _rows(db, models.CloseException, run) if e.status == "open"]
+        unapproved = [v for v in _rows(db, models.CloseVarianceLine, run)
+                      if v.material and v.status != "approved"]
+        progress.done("approve", {
+            "open_exceptions": len(open_exceptions),
+            "open_material_exceptions": len([e for e in open_exceptions if e.material]),
+            "unapproved_material_variances": len(unapproved),
+        }, status="awaiting_review")
+
+    run.status, run.error = outcome, error
     run.finished_at = datetime.utcnow()
     activity.record(
         db, org_id=period.org_id, event_type="close.run",
@@ -236,18 +258,6 @@ def run_close(db: Session, period: models.ClosePeriod, user: Optional[models.Use
         details={"period_id": period.id, "run_id": run.id},
     )
     db.commit()
-    db.refresh(run)
-    # Approve is a person's step, not the engine's, so it is reported for what
-    # it is: what the run left for a human, counted from the rows just saved.
-    if run.status == "succeeded":
-        open_exceptions = [e for e in _rows(db, models.CloseException, run) if e.status == "open"]
-        unapproved = [v for v in _rows(db, models.CloseVarianceLine, run)
-                      if v.material and v.status != "approved"]
-        progress.done("approve", {
-            "open_exceptions": len(open_exceptions),
-            "open_material_exceptions": len([e for e in open_exceptions if e.material]),
-            "unapproved_material_variances": len(unapproved),
-        }, status="awaiting_review")
     db.refresh(run)
     return run
 

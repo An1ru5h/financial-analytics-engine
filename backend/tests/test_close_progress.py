@@ -285,3 +285,58 @@ def _await_run(api, run_id, tries=200):
 
 # close_client lives in test_close; re-export so the fixtures above resolve.
 from tests.test_close import close_client  # noqa: E402,F401
+
+
+# --- the claim this whole feature rests on ----------------------------------
+
+def test_a_poller_sees_progress_while_the_run_is_still_going(close_client, db_session, monkeypatch):
+    """Progress is worth nothing if it is only readable once the run is over.
+
+    The run's own session holds its work in a transaction no other connection
+    can read, which is exactly why CloseProgress writes on a session of its
+    own. This blocks the ledger mid-collect and asserts a reader really can see
+    the finished reads, with their real row counts, before the run ends.
+    """
+    import threading
+
+    from tests.test_close import GL_OCT
+
+    release_gl = threading.Event()
+    reached_gl = threading.Event()
+
+    class SlowLedger(FakeLedger):
+        def ledger_gl_detail(self, start, end):
+            if start.month == 10:
+                reached_gl.set()
+                assert release_gl.wait(timeout=20), "test never released the ledger"
+            return super().ledger_gl_detail(start, end)
+
+    monkeypatch.setattr(engine, "_ledger_connector", lambda s: SlowLedger())
+    api, src = close_client
+    pid = api.post("/api/close/periods", json={"data_source_id": src.id, "month": "2026-10"}).json()["period"]["id"]
+    run_id = api.post(f"/api/close/periods/{pid}/run-async").json()["run_id"]
+
+    assert reached_gl.wait(timeout=20), "the background run never started"
+
+    # Mid-run, from a different connection, through the real endpoint.
+    mid = api.get(f"/api/close/runs/{run_id}").json()
+    assert mid["status"] == "running"
+    collect = next(p for p in mid["progress"] if p["phase"] == "collect")
+    assert collect["status"] == "running"
+
+    steps = {s["key"]: s["rows"] for s in collect["detail"]["steps"]}
+    # The reads that finished are visible with real counts; the one that is
+    # still blocked has not been reported at all.
+    assert steps["pnl"] == len(PNL)
+    assert steps["accounts"] == len(ACCOUNTS)
+    assert "gl" not in steps, "a read still in flight must not be reported as finished"
+    # And no later phase has been invented while collect is unfinished.
+    assert [p["phase"] for p in mid["progress"]] == ["collect"]
+
+    release_gl.set()
+    final = _await_run(api, run_id)
+    assert final["status"] == "succeeded", final["error"]
+    done_steps = {s["key"]: s["rows"]
+                  for s in next(p for p in final["progress"] if p["phase"] == "collect")["detail"]["steps"]}
+    assert done_steps["gl"] == len(GL_OCT)
+    assert [p["phase"] for p in final["progress"]] == list(engine.CLOSE_PHASES)

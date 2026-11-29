@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import CloseRunProgress, { CLOSE_PHASES } from './CloseRunProgress';
 import InputsPanel from './InputsPanel';
 import LedgerSetup, { LedgerFilesPanel } from './LedgerSetup';
 import SourcePanel from './SourcePanel';
@@ -15,6 +16,9 @@ const STEP_TONE = {
 const STEP_LABEL = { done: 'Done', ready: 'Ready', attention: 'Needs review', blocked: 'Breaks', waiting: 'Waiting' };
 
 const EXC_STATUS = { open: 'Open', known_item: 'Known item', resolved: 'Resolved' };
+
+/** How often the browser asks a running close how it is getting on. */
+const RUN_POLL_MS = 1000;
 
 function Badge({ tone = 'bg-slate-100 text-slate-700', children }) {
   return <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap ${tone}`}>{children}</span>;
@@ -539,6 +543,9 @@ export default function CloseWorkspace({ workflowTitle, onBackToWorkflows, onOpe
   const [state, setState] = useState(null);
   const [loading, setLoading] = useState(false);
   const [running, setRunning] = useState(false);
+  // The run being watched, exactly as GET /api/close/runs/{id} returned it.
+  const [runProgress, setRunProgress] = useState(null);
+  const pollingRef = useRef(false);
   const [error, setError] = useState(null);
   const [tab, setTab] = useState('variances');
   const [selected, setSelected] = useState(null);
@@ -563,10 +570,46 @@ export default function CloseWorkspace({ workflowTitle, onBackToWorkflows, onOpe
   }, []);
 
   const run = () => act(async () => {
-    setRunning(true); setSelected(null);
-    try { setState(await apiFetch(API_ENDPOINTS.closeRun(state.period.id), { method: 'POST' })); }
-    finally { setRunning(false); }
+    setRunning(true); setSelected(null); setRunProgress(null);
+    try {
+      let started;
+      try {
+        started = await apiFetch(API_ENDPOINTS.closeRunAsync(state.period.id), { method: 'POST' });
+      } catch (e) {
+        // Only when the endpoint itself is missing (an older backend) does this
+        // fall back to running the close synchronously. A 409 -- an approved
+        // period -- is a real answer and must surface, not be retried.
+        if (e.status !== 404 && e.status !== 405) throw e;
+        setState(await apiFetch(API_ENDPOINTS.closeRun(state.period.id), { method: 'POST' }));
+        return;
+      }
+      setRunProgress(started);
+      const final = await watchRun(started.run_id);
+      // Either way the period is re-read: on success for the new numbers, on
+      // failure so the existing banner can show the run's error.
+      setState(await apiFetch(API_ENDPOINTS.closePeriod(state.period.id)));
+      if (final && final.status === 'succeeded') setRunProgress(null);
+    } finally {
+      setRunning(false);
+    }
   }).catch(() => {}); // error already shown via setError; don't let it surface as an uncaught rejection
+  /** Poll one run until it stops running, keeping the phase list on screen. */
+  const watchRun = useCallback(async (runId) => {
+    pollingRef.current = true;
+    try {
+      for (;;) {
+        const s = await apiFetch(API_ENDPOINTS.closeRunState(runId));
+        if (!pollingRef.current) return s;
+        setRunProgress(s);
+        if (s.status !== 'running') return s;
+        await new Promise((r) => setTimeout(r, RUN_POLL_MS));
+      }
+    } finally {
+      pollingRef.current = false;
+    }
+  }, []);
+  // Stop polling if the workspace goes away mid-run.
+  useEffect(() => () => { pollingRef.current = false; }, []);
   const refresh = async () => setState(await apiFetch(API_ENDPOINTS.closePeriod(state.period.id)));
   const updateVariance = (v, body) => act(async () => { await apiFetch(API_ENDPOINTS.closeVariance(v.id), { method: 'PATCH', body }); await refresh(); });
   const updateException = async (e, body) => {
@@ -679,9 +722,14 @@ export default function CloseWorkspace({ workflowTitle, onBackToWorkflows, onOpe
             </div>
           )}
           {running && (
-            <div role="status" className="px-4 py-3 rounded-xl border border-blue-200 bg-blue-50 text-sm text-blue-900">
-              Pulling the ledger, matching the bank, tying out and explaining variances. This takes about 15–30 seconds.
-            </div>
+            runProgress ? (
+              <CloseRunProgress progress={runProgress.progress} status={runProgress.status}
+                error={runProgress.error} />
+            ) : (
+              <div role="status" className="px-4 py-3 rounded-xl border border-blue-200 bg-blue-50 text-sm text-blue-900">
+                Starting the close…
+              </div>
+            )
           )}
           {loading && !state && <p className="text-sm text-slate-500">Loading…</p>}
 
@@ -701,17 +749,13 @@ export default function CloseWorkspace({ workflowTitle, onBackToWorkflows, onOpe
           {state && !hasRun && !running && (
             <section className="border border-slate-200 rounded-2xl p-6 bg-slate-50/60">
               <h2 className="text-base font-semibold text-slate-900">What "Run close" does</h2>
+              {/* Same list, same order, same words as the live checklist and as
+                  CLOSE_PHASES in app/close/engine.py. */}
               <ol className="mt-3 grid grid-cols-1 md:grid-cols-5 gap-3 text-sm">
-                {[
-                  ['Collect', 'Reads the trial balance, P&L and every GL posting for the month, plus the bank statement and budget.'],
-                  ['Match', 'Matches each bank-account posting to a bank statement line.'],
-                  ['Prove', 'Ties out the ledger: debits = credits, P&L = postings, mapped lines = net income, cash rolls forward.'],
-                  ['Explain', 'Computes variances in code; AI explains the material ones from the actual postings, and is checked.'],
-                  ['Approve', 'You clear exceptions and approve each line. Every action is logged.'],
-                ].map(([t, d], i) => (
-                  <li key={t} className="bg-white border border-slate-200 rounded-xl p-3">
-                    <p className="font-semibold text-slate-900">{i + 1}. {t}</p>
-                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">{d}</p>
+                {CLOSE_PHASES.map(({ key, name, what }, i) => (
+                  <li key={key} className="bg-white border border-slate-200 rounded-xl p-3">
+                    <p className="font-semibold text-slate-900">{i + 1}. {name}</p>
+                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">{what}</p>
                   </li>
                 ))}
               </ol>

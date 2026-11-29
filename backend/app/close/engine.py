@@ -25,6 +25,7 @@ from app.close.inputs import generate_demo_bank_statement, generate_demo_budget,
 from app.connectors.factory import get_connector
 from app.connectors.ledger import LedgerSource, month_bounds
 from app.db import models
+from app.db.session import SessionLocal
 from app.workflows import activity
 
 logger = logging.getLogger("sidwell.close")
@@ -34,6 +35,105 @@ HISTORY_MONTHS = 6  # P&L months read: the period plus five before (budget basis
 
 class CloseError(ValueError):
     """A close can't run for a reason the user can act on."""
+
+
+# The five phases the workspace has always advertised. CLOSE_PHASES is the
+# order a run reports them in, and it is the order the code below executes
+# them in -- the promise and the reality are the same list.
+CLOSE_PHASES = ("collect", "match", "prove", "explain", "approve")
+
+
+class CloseProgress:
+    """A run's progress, written where someone watching can read it.
+
+    Every write opens its own short-lived session and commits. It has to: the
+    session running the close keeps its work in an open transaction that no
+    other connection can read until the run ends, which is the whole problem
+    this solves.
+
+    Two rules, both load-bearing:
+
+    * A phase is recorded only from the point the work for it has finished (or
+      begun, for `start`), and `detail` carries only figures that work already
+      produced -- the same rule app/engine/events.py states for chat. A row
+      count here is len() of what a ledger call actually returned.
+    * A phase that was not reached is **absent**, not pending. The UI renders
+      an absent phase as not-started. Pre-filling five pending rows would be
+      inventing progress.
+
+    Writes happen only where the close's own session has nothing uncommitted,
+    so on SQLite the two connections never contend for the write lock. A
+    failed write is logged and swallowed: progress is observability, and it
+    must never be the reason a close fails.
+    """
+
+    def __init__(self, run_id: Optional[int] = None):
+        self.run_id = run_id
+
+    def _write(self, mutate) -> None:
+        if self.run_id is None:
+            return
+        db = SessionLocal()
+        try:
+            run = db.get(models.CloseRun, self.run_id)
+            if run is None:
+                return
+            phases = [dict(p) for p in (run.progress_json or [])]
+            mutate(phases)
+            run.progress_json = phases  # reassigned: a JSON column tracks no in-place edit
+            db.commit()
+        except Exception:
+            logger.warning("could not record close progress for run %s", self.run_id, exc_info=True)
+            db.rollback()
+        finally:
+            db.close()
+
+    @staticmethod
+    def _find(phases: List[dict], phase: str) -> Optional[dict]:
+        return next((p for p in phases if p["phase"] == phase), None)
+
+    def start(self, phase: str) -> None:
+        def mutate(phases):
+            if self._find(phases, phase):
+                return
+            phases.append({"phase": phase, "status": "running", "detail": {},
+                           "started_at": _now(), "finished_at": None})
+        self._write(mutate)
+
+    def done(self, phase: str, detail: Optional[dict] = None, status: str = "done") -> None:
+        def mutate(phases):
+            row = self._find(phases, phase)
+            if row is None:
+                row = {"phase": phase, "detail": {}, "started_at": _now()}
+                phases.append(row)
+            row["status"] = status
+            row["finished_at"] = _now()
+            if detail:
+                row["detail"] = {**(row.get("detail") or {}), **detail}
+        self._write(mutate)
+
+    def fail(self, phase: str, error: str) -> None:
+        self.done(phase, {"error": str(error)[:500]}, status="failed")
+
+    def collect_step(self, key: str, label: str, rows: Optional[int]) -> None:
+        """One finished ledger read, with the row count it actually returned."""
+        def mutate(phases):
+            row = self._find(phases, "collect")
+            if row is None:
+                row = {"phase": "collect", "status": "running", "detail": {},
+                       "started_at": _now(), "finished_at": None}
+                phases.append(row)
+            steps = list((row.get("detail") or {}).get("steps") or [])
+            steps.append({"key": key, "label": label, "rows": rows})
+            row["detail"] = {**(row.get("detail") or {}), "steps": steps}
+        self._write(mutate)
+
+
+NO_PROGRESS = CloseProgress(None)
+
+
+def _now() -> str:
+    return datetime.utcnow().isoformat() + "Z"
 
 
 def parse_month(month: str) -> Tuple[date, date]:
@@ -60,7 +160,15 @@ def _ledger_connector(src: models.DataSource) -> LedgerSource:
 # --- running ---------------------------------------------------------------------
 
 def run_close(db: Session, period: models.ClosePeriod, user: Optional[models.User],
-              connector: Optional[LedgerSource] = None, llm: Optional[X.LLM] = None) -> models.CloseRun:
+              connector: Optional[LedgerSource] = None, llm: Optional[X.LLM] = None,
+              run_id: Optional[int] = None) -> models.CloseRun:
+    """Run the close for one period and return the CloseRun that records it.
+
+    `run_id` adopts a row the caller already created and committed, which is how
+    app/close/jobs.py can return an id to poll before the work starts. Left out
+    (every synchronous caller), the row is created here instead. Either way
+    there is exactly one row per run.
+    """
     if period.status == "approved":
         raise CloseError("This period is approved. Reopen it before running the close again.")
     src = db.get(models.DataSource, period.data_source_id)
@@ -72,34 +180,51 @@ def run_close(db: Session, period: models.ClosePeriod, user: Optional[models.Use
         except ValueError as e:
             raise CloseError(str(e))
 
-    # Read the ledger before this session writes anything: a QuickBooks read
-    # may refresh its OAuth token, which the connector saves in its own
-    # session, and on SQLite that write would wait on (and time out behind)
-    # an open write transaction here.
+    # The run row is created and committed *before* the ledger is read, for two
+    # reasons that happen to want the same thing. A QuickBooks read may refresh
+    # its OAuth token, which the connector saves on its own session, and on
+    # SQLite that write would wait on (and time out behind) an open write
+    # transaction here -- so this session must have nothing outstanding while
+    # the ledger is read. And progress is only watchable if the row it belongs
+    # to already exists. One commit satisfies both.
+    #
+    # It also means the row survives the rollback below, so a failed run is the
+    # same row flipped to "failed" rather than a second row: progress recorded
+    # during the run still belongs to the run that is ultimately returned.
+    if run_id is not None:
+        run = db.get(models.CloseRun, run_id)
+        if run is None or run.org_id != period.org_id or run.period_id != period.id:
+            raise CloseError("That run doesn't belong to this period.")
+    else:
+        run = models.CloseRun(org_id=period.org_id, period_id=period.id, status="running",
+                              created_by_user_id=user.id if user else None)
+        db.add(run)
     db.commit()
+    progress = CloseProgress(run.id)
+
     collected, collect_error = None, None
+    progress.start("collect")
     try:
-        collected = _collect(period, conn)
+        collected = _collect(period, conn, progress)
+        progress.done("collect")
     except Exception as e:
         logger.exception("close collect failed for period %s", period.id)
         collect_error = e
+        progress.fail("collect", e)
 
-    run = models.CloseRun(org_id=period.org_id, period_id=period.id, status="running",
-                          created_by_user_id=user.id if user else None)
-    db.add(run)
-    db.flush()
     try:
         if collect_error:
             raise collect_error
-        _execute(db, period, run, collected, llm)
+        _execute(db, period, run, collected, llm, progress)
         run.status = "succeeded"
     except Exception as e:
         logger.exception("close run failed for period %s", period.id)
         db.rollback()
-        run = models.CloseRun(org_id=period.org_id, period_id=period.id, status="failed",
-                              created_by_user_id=user.id if user else None, error=str(e)[:2000])
-        db.add(run)
-        db.flush()
+        # The row is committed, so it is still here after the rollback; only
+        # the work _execute had staged is gone.
+        run = db.get(models.CloseRun, run.id)
+        run.status = "failed"
+        run.error = str(e)[:2000]
     run.finished_at = datetime.utcnow()
     activity.record(
         db, org_id=period.org_id, event_type="close.run",
@@ -112,26 +237,58 @@ def run_close(db: Session, period: models.ClosePeriod, user: Optional[models.Use
     )
     db.commit()
     db.refresh(run)
+    # Approve is a person's step, not the engine's, so it is reported for what
+    # it is: what the run left for a human, counted from the rows just saved.
+    if run.status == "succeeded":
+        open_exceptions = [e for e in _rows(db, models.CloseException, run) if e.status == "open"]
+        unapproved = [v for v in _rows(db, models.CloseVarianceLine, run)
+                      if v.material and v.status != "approved"]
+        progress.done("approve", {
+            "open_exceptions": len(open_exceptions),
+            "open_material_exceptions": len([e for e in open_exceptions if e.material]),
+            "unapproved_material_variances": len(unapproved),
+        }, status="awaiting_review")
+    db.refresh(run)
     return run
 
 
-def _collect(period: models.ClosePeriod, conn: LedgerSource) -> dict:
-    """1. Collect: everything the close reads from the ledger, in one pass."""
+def _collect(period: models.ClosePeriod, conn: LedgerSource,
+             progress: "CloseProgress" = NO_PROGRESS) -> dict:
+    """1. Collect: everything the close reads from the ledger, in one pass.
+
+    Eight separate reads, each reported as it returns with the row count it
+    actually produced. The call order is unchanged and deliberate: the P&L is
+    read first because a source may work out its reported net income while
+    reading it, and derived_checks is asked last because a source learns which
+    balances it had to derive while reading the rest.
+    """
     start, end = parse_month(period.month)
     prior_start = _months_back(start, 1)
     prior_end = start - timedelta(days=1)
-    pnl = conn.ledger_pnl_by_month(_months_back(start, HISTORY_MONTHS - 1), end)
-    return {
-        "accounts": conn.read_table("accounts").to_dicts(),
-        "tb": conn.ledger_trial_balance(start, end),
-        "tb_prior": conn.ledger_trial_balance(prior_start, prior_end),
-        "pnl": pnl,
-        "reported": conn.reported_net_income(),
-        "gl": conn.ledger_gl_detail(start, end),
-        "gl_prior": conn.ledger_gl_detail(prior_start, prior_end),
-        # Asked last: a source learns which balances it had to work out while reading them.
-        "derived": (conn.derived_checks(period.month) if hasattr(conn, "derived_checks") else {}),
-    }
+    prior_label = prior_start.isoformat()[:7]
+    out: dict = {}
+
+    def read(key: str, label: str, fn, rows=len):
+        value = fn()
+        # The count comes from the value the call returned -- never estimated,
+        # and never reported before the call came back.
+        progress.collect_step(key, label, rows(value) if rows else None)
+        out[key] = value
+
+    read("pnl", f"Profit and loss, {HISTORY_MONTHS} months",
+         lambda: conn.ledger_pnl_by_month(_months_back(start, HISTORY_MONTHS - 1), end))
+    read("accounts", "Chart of accounts", lambda: conn.read_table("accounts").to_dicts())
+    read("tb", f"Trial balance, {period.month}", lambda: conn.ledger_trial_balance(start, end))
+    read("tb_prior", f"Trial balance, {prior_label}",
+         lambda: conn.ledger_trial_balance(prior_start, prior_end))
+    read("reported", "Reported net income", lambda: conn.reported_net_income(), rows=None)
+    read("gl", f"General ledger postings, {period.month}",
+         lambda: conn.ledger_gl_detail(start, end))
+    read("gl_prior", f"General ledger postings, {prior_label}",
+         lambda: conn.ledger_gl_detail(prior_start, prior_end))
+    read("derived", "Balances this source derives",
+         lambda: (conn.derived_checks(period.month) if hasattr(conn, "derived_checks") else {}))
+    return out
 
 
 def ledger_reference(db: Session, period: models.ClosePeriod,
@@ -146,7 +303,7 @@ def ledger_reference(db: Session, period: models.ClosePeriod,
                 "gl": s.get("gl_detail", []), "tb": s.get("trial_balance", [])}
     conn = connector or _ledger_connector(db.get(models.DataSource, period.data_source_id))
     db.commit()  # see run_close: a token refresh mustn't wait on this session
-    c = _collect(period, conn)
+    c = _collect(period, conn)  # no run to report progress against
     return {"accounts": c["accounts"], "pnl": c["pnl"], "gl": c["gl"], "tb": c["tb"]}
 
 
@@ -166,7 +323,8 @@ def default_bank_account(period: models.ClosePeriod, ref: dict) -> Optional[str]
 
 
 def _execute(db: Session, period: models.ClosePeriod, run: models.CloseRun,
-             collected: dict, llm: Optional[X.LLM]) -> None:
+             collected: dict, llm: Optional[X.LLM],
+             progress: "CloseProgress" = NO_PROGRESS) -> None:
     month = period.month
     start, end = parse_month(month)
     prior_month = _months_back(start, 1).isoformat()[:7]
@@ -200,22 +358,49 @@ def _execute(db: Session, period: models.ClosePeriod, run: models.CloseRun,
     run.snapshot_json = json.loads(json.dumps(snapshot, default=str))
     run.snapshot_hash = hashlib.sha256(json.dumps(run.snapshot_json, sort_keys=True).encode()).hexdigest()
 
-    # 2. Match and prove ------------------------------------------------------
-    mapping = C.auto_mapping(accounts, pnl)
+    # 2. Match ----------------------------------------------------------------
+    # Matching runs before proving because that is the order the workspace
+    # promises. Neither reads the other's result; only _exceptions needs both.
     bank_id = bank["account_id"] if bank else None
+    progress.start("match")
+    recon = None
+    if bank:
+        book_closing = next((r["balance"] for r in tb if r["account_id"] == bank_id), 0.0)
+        recon = C.reconcile_bank([p for p in gl if p["account_id"] == bank_id], bank, book_closing)
+        progress.done("match", {
+            "bank_account": recon["account_name"],
+            "matched": len(recon["matched"]),
+            "unmatched_ledger": len(recon["unmatched_ledger"]),
+            "unmatched_bank": len(recon["unmatched_bank"]),
+            "reconciled": recon["reconciled"],
+        })
+    else:
+        # It ran and there was nothing to match. Said plainly, because a silent
+        # tick here would imply a reconciliation that never happened.
+        progress.done("match", {"bank_account": None,
+                                "nothing_to_match": "no bank account on this ledger"})
+
+    # 3. Prove ----------------------------------------------------------------
+    progress.start("prove")
+    mapping = C.auto_mapping(accounts, pnl)
     tie_outs = C.tie_out_checks(month, tb, tb_prior, pnl, reported, gl, mapping, bank_id)
     for c in tie_outs:
         reason = (collected.get("derived") or {}).get(c["id"])
         if reason and c["status"] == "pass":
             c["status"], c["note"] = "info", reason  # can't fail for this source, so it proves nothing
-    recon = None
-    if bank:
-        book_closing = next((r["balance"] for r in tb if r["account_id"] == bank_id), 0.0)
-        recon = C.reconcile_bank([p for p in gl if p["account_id"] == bank_id], bank, book_closing)
+    progress.done("prove", {
+        "checks": len(tie_outs),
+        "passed": len([c for c in tie_outs if c["status"] == "pass"]),
+        "failed": len([c for c in tie_outs if c["status"] == "fail"]),
+        # Checks this source cannot fail, so they prove nothing. Counted
+        # separately rather than folded into "passed".
+        "not_proven": len([c for c in tie_outs if c["status"] == "info"]),
+    })
 
     exceptions = _exceptions(period, tie_outs, recon)
 
-    # 3. Explain --------------------------------------------------------------
+    # 4. Explain --------------------------------------------------------------
+    progress.start("explain")
     variances = C.compute_variances(pnl, month, prior_month, budget, mapping,
                                     period.materiality_abs, period.materiality_pct)
     material = [v for v in variances if v["material"]]
@@ -225,6 +410,14 @@ def _execute(db: Session, period: models.ClosePeriod, run: models.CloseRun,
             [v["account_id"] for v in material],
             pool.map(lambda v: X.ai_explanation(facts[v["account_id"]], llm), material),
         ))
+    progress.done("explain", {
+        "variances": len(variances),
+        "material": len(material),
+        # How many material variances the model explained, as against the ones
+        # that fell back to the computed explanation because it was rejected.
+        "explained_by_model": len([e for e in explained.values()
+                                   if e and e.get("explained_by") == "ai"]),
+    })
 
     # 4. Persist, carrying earlier decisions forward ------------------------------
     previous = _latest_run(db, period.id, succeeded=True, exclude=run.id)

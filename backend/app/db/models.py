@@ -460,6 +460,10 @@ class CloseRun(Base):
     snapshot_json = Column(JSON)  # exactly what was read from each source
     snapshot_hash = Column(String)  # sha256 of snapshot_json, for the evidence pack
     results_json = Column(JSON)  # tie-out checks, bank reconciliation, summary
+    # [{phase, status, started_at, finished_at, detail}] appended as each phase
+    # finishes, on its own session, so a poller can watch a run in flight.
+    # Only phases that actually ran appear; an unreached phase is absent.
+    progress_json = Column(JSON)
     created_at = Column(DateTime, default=datetime.utcnow, index=True)
     finished_at = Column(DateTime)
 

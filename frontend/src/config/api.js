@@ -79,6 +79,11 @@ export const API_ENDPOINTS = {
   closePeriods: `${API_BASE_URL}/api/close/periods`,
   closePeriod: (id) => `${API_BASE_URL}/api/close/periods/${id}`,
   closeRun: (id) => `${API_BASE_URL}/api/close/periods/${id}/run`,
+  // Starts the same work on a worker thread and answers 202 {run_id};
+  // closeRunState is then polled while it runs. closeRun above is kept
+  // because it is what the public API calls and what InputsPanel reruns.
+  closeRunAsync: (id) => `${API_BASE_URL}/api/close/periods/${id}/run-async`,
+  closeRunState: (id) => `${API_BASE_URL}/api/close/runs/${id}`,
   closeApprove: (id) => `${API_BASE_URL}/api/close/periods/${id}/approve`,
   closeReopen: (id) => `${API_BASE_URL}/api/close/periods/${id}/reopen`,
   closeEvidence: (id) => `${API_BASE_URL}/api/close/periods/${id}/evidence`,

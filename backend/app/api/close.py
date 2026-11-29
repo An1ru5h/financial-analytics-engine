@@ -5,6 +5,8 @@ GET    /api/close/periods?data_source_id=    periods for a source
 POST   /api/close/periods                    open (or fetch) a period {data_source_id, month}
 GET    /api/close/periods/{id}               everything the close screen shows
 POST   /api/close/periods/{id}/run           run the close (collect, match, prove, explain)
+POST   /api/close/periods/{id}/run-async     same work on a worker thread -> 202 {run_id}
+GET    /api/close/runs/{run_id}              status and per-phase progress of a run
 PATCH  /api/close/periods/{id}               materiality settings
 POST   /api/close/periods/{id}/approve       approve the close (needs no blockers)
 POST   /api/close/periods/{id}/reopen        reopen an approved period
@@ -28,6 +30,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.close import engine
+from app.close import jobs
 from app.close import ledger_files as LF
 from app.close import uploads as U
 from app.close.evidence import XLSX, build_evidence_pack
@@ -137,6 +140,36 @@ def run_period(period_id: int, db: Session = Depends(get_db), user: models.User 
         raise HTTPException(status_code=409, detail=str(e))
     db.refresh(p)
     return engine.period_state(db, p, user)
+
+
+@router.post("/periods/{period_id}/run-async", status_code=202)
+def run_period_async(period_id: int, db: Session = Depends(get_db),
+                     user: models.User = Depends(get_current_user)):
+    """Start the close on a worker thread and return the run to poll.
+
+    The synchronous endpoint above is unchanged and still what the public API
+    calls. This one exists so the workspace can show the phases ticking instead
+    of a banner, and so a run survives a refresh: the progress belongs to the
+    row, not to the request that started it.
+    """
+    p = _period(db, user, period_id)
+    try:
+        run = jobs.start(db, p, user)
+    except engine.CloseError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    _record(db, user, p, "close.run.queued", f"Started the {p.month} close.", run_id=run.id)
+    db.commit()
+    return jobs.run_state(db, run)
+
+
+@router.get("/runs/{run_id}")
+def get_run(run_id: int, db: Session = Depends(get_db),
+            user: models.User = Depends(get_current_user)):
+    """Status and per-phase progress. Only the phases that actually ran appear."""
+    run = db.get(models.CloseRun, run_id)
+    if not run or run.org_id != user.org_id:
+        raise HTTPException(status_code=404, detail="Close run not found")
+    return jobs.run_state(db, run)
 
 
 @router.patch("/periods/{period_id}")

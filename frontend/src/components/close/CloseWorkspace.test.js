@@ -12,6 +12,8 @@ jest.mock('../../config/api', () => ({
     closePeriods: '/api/close/periods',
     closePeriod: (id) => `/api/close/periods/${id}`,
     closeRun: (id) => `/api/close/periods/${id}/run`,
+    closeRunAsync: (id) => `/api/close/periods/${id}/run-async`,
+    closeRunState: (id) => `/api/close/runs/${id}`,
     closeApprove: (id) => `/api/close/periods/${id}/approve`,
     closeReopen: (id) => `/api/close/periods/${id}/reopen`,
     closeEvidence: (id) => `/api/close/periods/${id}/evidence`,
@@ -200,7 +202,11 @@ test('uploads a bank statement: previews it, then uses it and re-runs the close'
   apiFetch
     .mockResolvedValueOnce([{ id: 4, name: 'QuickBooks Online' }])
     .mockResolvedValueOnce(state())
-    .mockResolvedValueOnce(state({ inputs: uploaded })); // the re-run
+    // The re-run goes through the background endpoint now: start it, poll it
+    // once, then re-read the period for the new numbers.
+    .mockResolvedValueOnce({ run_id: 11, status: 'running', progress: [], phases: [] })
+    .mockResolvedValueOnce({ run_id: 11, status: 'succeeded', progress: [], phases: [] })
+    .mockResolvedValueOnce(state({ inputs: uploaded }));
   apiUpload
     .mockResolvedValueOnce({ saved: false, preview: {
       ok: true, filename: 'chase.csv', header_row: 4, columns: ['Date', 'Description', 'Withdrawals', 'Deposits', 'Balance'],
@@ -225,7 +231,7 @@ test('uploads a bank statement: previews it, then uses it and re-runs the close'
   expect(apiUpload.mock.calls[0][1].get('save')).toBe('false');
 
   fireEvent.click(within(dialog).getByRole('button', { name: 'Use this file' }));
-  await waitFor(() => expect(apiFetch).toHaveBeenLastCalledWith('/api/close/periods/1/run', { method: 'POST' }));
+  await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/api/close/periods/1/run-async', { method: 'POST' }));
   expect(apiUpload.mock.calls[1][1].get('save')).toBe('true');
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(await screen.findByText('Your file')).toBeInTheDocument();

@@ -174,6 +174,11 @@ class Settings:
     # during a long silent step such as reading a ledger.
     CHAT_STREAM_PING_SECONDS: float = float(
         os.getenv("CHAT_STREAM_PING_SECONDS", "15"))
+    # A background close run whose row still says "running" after this long is
+    # reported as "abandoned": the worker thread lives in the web process, so a
+    # deploy mid-run leaves a row nothing will ever finish. Reported, not
+    # rewritten -- see app/close/jobs.py.
+    CLOSE_RUN_STALE_SECONDS: int = int(os.getenv("CLOSE_RUN_STALE_SECONDS", "600"))
     # Per-key request cap on the public API (/v1), sliding 60s window.
     API_RATE_LIMIT_PER_MINUTE: int = int(os.getenv("API_RATE_LIMIT_PER_MINUTE", "120"))
     # Max upload size (bytes) accepted by the dataset ingestion endpoints.

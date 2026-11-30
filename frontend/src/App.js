@@ -18,6 +18,7 @@ import CloseWorkspace from './components/close/CloseWorkspace';
 import ConsolidationWorkspace from './components/consolidation/ConsolidationWorkspace';
 import DocumentLibrary from './components/documents/DocumentLibrary';
 import useActivityFeed from './hooks/useActivityFeed';
+import useServerWakeup, { SLOW_AFTER_MS } from './hooks/useServerWakeup';
 import { onAuthUserChange, completeCustomTokenSignIn } from './firebase';
 import { API_ENDPOINTS, apiFetch, apiStream } from './config/api';
 
@@ -83,6 +84,17 @@ function App() {
   // itself while the tab is hidden -- a tab left open for a week must not
   // keep waking a free-tier backend.
   const { dataVersion, lastSync } = useActivityFeed({ enabled: Boolean(user) });
+  // Not gated on sign-in: a cold start is most likely on the very first load,
+  // before anyone has signed in. /api/health/live needs no token.
+  const { isWaking: serverWaking, recheck: recheckServer } = useServerWakeup();
+  // A question still unanswered after a few seconds might be the model taking
+  // its time, or it might be a server that went back to sleep. Rather than
+  // guess from the delay, ask: the probe returns in milliseconds when warm.
+  useEffect(() => {
+    if (!isLoading) return undefined;
+    const t = setTimeout(recheckServer, SLOW_AFTER_MS);
+    return () => clearTimeout(t);
+  }, [isLoading, recheckServer]);
 
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
   const [isApiKeysOpen, setIsApiKeysOpen] = useState(false);
@@ -752,10 +764,25 @@ function App() {
                   would be claiming a second answer was also on its way. */}
               {isLoading && !messages.some((m) => m.isStreaming) && (
                 <div className="w-full flex justify-start mb-6">
-                  <div className="pt-2">
-                    <div className="h-4 bg-gray-100 rounded w-36 sm:w-48 animate-pulse mb-2"></div>
-                    <div className="h-4 bg-gray-100 rounded w-24 sm:w-32 animate-pulse"></div>
-                  </div>
+                  {serverWaking ? (
+                    // The skeleton is replaced rather than captioned: two grey
+                    // bars that pulse for a minute are what made a cold start
+                    // look like a hang, and a caption under them would still
+                    // leave the reader watching the bars.
+                    <div className="pt-2 max-w-md" role="status" aria-live="polite">
+                      <p className="text-sm font-medium text-slate-700">Waking up the server…</p>
+                      <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                        It sleeps when nobody is using it, so the first question after a
+                        quiet spell takes up to a minute. Your question is queued and will
+                        run as soon as it is up — nothing is lost.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="pt-2">
+                      <div className="h-4 bg-gray-100 rounded w-36 sm:w-48 animate-pulse mb-2"></div>
+                      <div className="h-4 bg-gray-100 rounded w-24 sm:w-32 animate-pulse"></div>
+                    </div>
+                  )}
                 </div>
               )}
               <div ref={messagesEndRef} />

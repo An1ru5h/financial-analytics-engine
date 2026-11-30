@@ -52,6 +52,10 @@ export const API_ENDPOINTS = {
   acceptInvite: `${API_BASE_URL}/api/invites/accept`,
 
   health: `${API_BASE_URL}/api/health`,
+  // Liveness only: it answers without touching the database, so a slow reply
+  // means the server itself is still starting -- not that Postgres is cold.
+  // That distinction is the whole point of using it to detect a wake-up.
+  healthLive: `${API_BASE_URL}/api/health/live`,
 
   // Group consolidation
   consolidationGroups: `${API_BASE_URL}/api/consolidation/groups`,

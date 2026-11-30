@@ -57,3 +57,35 @@ test('an API error is shown on the page instead of crashing', async () => {
   render(<ConsolidationWorkspace />);
   await waitFor(() => expect(screen.getByText('Upload the trial balance for IN01 first.')).toBeInTheDocument());
 });
+
+/**
+ * Two things this workspace must not assert on its own: which month the user
+ * meant, and that writing fictional entities into their org is welcome.
+ */
+
+// A date far from the one the old default was written for. Asserting against
+// the real clock would have passed in November 2026 -- the hardcoded '2026-10'
+// was correct that month, which is why nobody noticed.
+test('opens on the last full month, derived from the clock', async () => {
+  jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+  jest.setSystemTime(new Date('2027-03-15T00:00:00Z'));
+  try {
+    apiFetch.mockResolvedValue([]);
+    render(<ConsolidationWorkspace />);
+    await waitFor(() => expect(screen.getByLabelText('Month')).toHaveValue('2027-02'));
+    expect(screen.getByLabelText('Month')).not.toHaveValue('2026-10');
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('does not offer to create demo entities unless the build asks for it', async () => {
+  // REACT_APP_DEMO_DATA is unset in the test environment, as in a customer build.
+  apiFetch.mockResolvedValue([]);
+  render(<ConsolidationWorkspace />);
+
+  await waitFor(() => expect(screen.getByText('No groups yet')).toBeInTheDocument());
+  expect(screen.queryByRole('button', { name: 'Create demo group' })).not.toBeInTheDocument();
+  // And it says what to do instead, rather than leaving a dead end.
+  expect(screen.getByText(/needs its entities and an account mapping/)).toBeInTheDocument();
+});

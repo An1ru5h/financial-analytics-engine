@@ -116,8 +116,12 @@ export default function ConnectorsHub({
   }, []);
 
   useEffect(() => {
+    // Only once Firebase has reported, and only for a signed-in user. Calling
+    // the API anonymously returns 401 (AUTH_OPTIONAL=false) and rendered "Your
+    // session has expired" at someone who never had a session.
+    if (!authReady || !user) return;
     load();
-  }, [load]);
+  }, [load, authReady, user]);
 
   const afterChange = useCallback(async () => {
     await load();
@@ -273,6 +277,28 @@ export default function ConnectorsHub({
         <div className="w-14 h-14 rounded-2xl bg-slate-200 animate-pulse mb-4" />
         <div className="h-4 w-48 rounded bg-slate-200 animate-pulse mb-2" />
         <div className="h-3 w-64 rounded bg-slate-200 animate-pulse" />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center h-full bg-slate-50 p-8 text-center">
+        <div className="w-12 h-12 rounded-2xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center mb-4">
+          <PlugIcon />
+        </div>
+        <p className="text-sm font-semibold text-slate-800">Sign in to manage connectors</p>
+        <p className="mt-1 max-w-sm text-xs leading-relaxed text-slate-500">
+          Connections belong to your organisation, so Sidwell needs to know who
+          you are before it can show or change them.
+        </p>
+        <button
+          type="button"
+          onClick={onRequestSignIn}
+          className="mt-4 px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 transition-colors"
+        >
+          Sign in
+        </button>
       </div>
     );
   }

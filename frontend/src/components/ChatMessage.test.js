@@ -213,3 +213,86 @@ describe('the age of the data behind an answer', () => {
     expect(screen.getByText('Data As Of').parentElement.textContent).toContain('Not reported');
   });
 });
+
+/**
+ * What the audit surface is allowed to assert.
+ *
+ * This panel and the brief exported from it are the product's evidence. A
+ * value that is simply unknown must read as unknown: a plausible-looking
+ * trace id, a named warehouse or a confident "0 rows egressed" invented from
+ * a missing field is worse than a gap, because a reader cannot tell it apart
+ * from a measurement.
+ */
+describe('ChatMessage asserts only what it was told', () => {
+  const auditOpen = (message) => {
+    render(<ChatMessage message={message} />);
+    fireEvent.click(screen.getByText(AUDIT_BUTTON));
+  };
+  const without = (...keys) => {
+    const meta = { ...answered.audit_metadata };
+    keys.forEach((k) => delete meta[k]);
+    return { ...answered, audit_metadata: meta };
+  };
+  // jsdom's Blob has no .text(), so read it the way a browser used to.
+  const blobText = (blob) => new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(r.error);
+    r.readAsText(blob);
+  });
+  // Click Export and hand back the HTML that would have been downloaded.
+  const exportedHtml = async (message) => {
+    const blobs = [];
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = jest.fn((blob) => { blobs.push(blob); return 'blob:brief'; });
+    URL.revokeObjectURL = jest.fn();
+    try {
+      render(<ChatMessage message={message} />);
+      fireEvent.click(screen.getByText(EXPORT_BUTTON));
+      expect(blobs).toHaveLength(1);
+      return await blobText(blobs[0]);
+    } finally {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
+  };
+
+  it('reports the rows that left the database when the number is known', () => {
+    auditOpen({ ...answered, audit_metadata: { ...answered.audit_metadata, raw_rows_egressed: 0 } });
+    // Zero is a real, and strong, measurement: pushdown means nothing left.
+    expect(screen.getByText('0 Raw Rows Egressed')).toBeInTheDocument();
+  });
+
+  it('does not turn a missing egress count into a confident zero', () => {
+    auditOpen(without('raw_rows_egressed'));
+    expect(screen.queryByText(/Raw Rows Egressed/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Rows egressed not reported/)).toBeInTheDocument();
+  });
+
+  it('says a trace id and warehouse were not reported rather than naming ones that do not exist', () => {
+    auditOpen(without('trace_id', 'target_warehouse'));
+    expect(screen.getByText('Trace ID').parentElement.textContent).toContain('Not reported');
+    expect(screen.getByText('Warehouse').parentElement.textContent).toContain('Not reported');
+    expect(screen.queryByText(/AUDIT-TRACE-ACTIVE/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Analytics Mart/)).not.toBeInTheDocument();
+  });
+
+  it('exports a brief that claims no more than the panel it came from', async () => {
+    // Reading the blob back, not just checking a download fired: a fabricated
+    // trace id lives inside the document, which is the defect being fixed.
+    const html = await exportedHtml(without('trace_id', 'target_warehouse'));
+
+    expect(html).toContain('Not reported');
+    expect(html).not.toContain('AUDIT-TRACE-ACTIVE');
+    expect(html).not.toContain('Analytics Mart');
+  });
+
+  it('exports the real trace id and warehouse when it has them', async () => {
+    const html = await exportedHtml(answered);
+
+    expect(html).toContain('TRACE-123');
+    expect(html).toContain('Transactions');
+    expect(html).not.toContain('Not reported');
+  });
+});

@@ -1,9 +1,9 @@
 # The database is NOT declared here any more: it lives on Neon.
 #
-# Render's free Postgres plan expires after 90 days and the database is then
-# deleted, not downgraded -- which gave pilot close data a deletion date. Neon's
-# free plan has no expiry, so APP_DATABASE_URL is set in the Render dashboard
-# (sync: false below) and points there instead.
+# Render's free Postgres plan expires 30 days after creation (then a 14-day
+# grace period, then Render deletes it with its data) -- which gave pilot close
+# data a deletion date. Neon's free plan has no expiry, so APP_DATABASE_URL
+# is set in the Render dashboard (sync: false below) and points there instead.
 #
 #   databases:
 #     - name: sidwell-appdb
@@ -54,7 +54,7 @@ services:
         sync: false
       # QuickBooks Online connector. Set these in the Render dashboard once an Intuit
       # Developer app exists; QBO_REDIRECT_URI must be
-      # https://sidwell-backend.onrender.com/api/sources/quickbooks/callback
+      # https://sidwell-backend-hjfr.onrender.com/api/sources/quickbooks/callback
       - key: QBO_CLIENT_ID
         sync: false
       - key: QBO_CLIENT_SECRET

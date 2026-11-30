@@ -22,7 +22,9 @@ def upgrade() -> None:
     """Upgrade schema."""
     with op.batch_alter_table('data_sources', schema=None) as batch_op:
         batch_op.add_column(
-            sa.Column('write_enabled', sa.Boolean(), nullable=False, server_default=sa.text('0'))
+            # sa.false(), not sa.text('0') -- Postgres rejects an integer
+            # default on a boolean column. See the note in d4e123456789.
+            sa.Column('write_enabled', sa.Boolean(), nullable=False, server_default=sa.false())
         )
 
     op.create_table(

@@ -27,7 +27,9 @@ def upgrade() -> None:
         sa.Column('data_source_id', sa.Integer(), nullable=False),
         sa.Column('table_name', sa.String(), nullable=False),
         sa.Column('frequency', sa.String(), nullable=False),
-        sa.Column('is_active', sa.Boolean(), nullable=False, server_default=sa.text('1')),
+        # sa.true(), not sa.text('1') -- Postgres rejects an integer default on
+        # a boolean column. See the note in d4e123456789.
+        sa.Column('is_active', sa.Boolean(), nullable=False, server_default=sa.true()),
         sa.Column('last_run', sa.DateTime(), nullable=True),
         sa.Column('last_status', sa.String(), nullable=True),
         sa.Column('last_error', sa.Text(), nullable=True),

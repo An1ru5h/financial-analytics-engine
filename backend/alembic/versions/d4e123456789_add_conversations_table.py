@@ -26,7 +26,10 @@ def upgrade() -> None:
         sa.Column('org_id', sa.Integer(), nullable=False),
         sa.Column('user_id', sa.Integer(), nullable=True),
         sa.Column('title', sa.String(), nullable=False, server_default='New Analysis'),
-        sa.Column('is_archived', sa.Boolean(), nullable=False, server_default=sa.text('0')),
+        # sa.false(), not sa.text('0'): SQLite takes 0 for a boolean, Postgres
+        # refuses it ("default expression is of type integer") and the upgrade
+        # dies mid-run. sa.false() renders correctly for whichever is in use.
+        sa.Column('is_archived', sa.Boolean(), nullable=False, server_default=sa.false()),
         sa.Column('created_at', sa.DateTime(), nullable=True),
         sa.Column('updated_at', sa.DateTime(), nullable=True),
         sa.ForeignKeyConstraint(['org_id'], ['organizations.id']),

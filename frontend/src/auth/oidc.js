@@ -7,7 +7,7 @@
 // is involved, and tokens live in sessionStorage (gone when the tab closes).
 
 const API_BASE_URL = process.env.REACT_APP_API_BASE_URL
-  || (process.env.NODE_ENV === 'production' ? 'https://sidwell-backend.onrender.com' : 'http://localhost:8000');
+  || (process.env.NODE_ENV === 'production' ? 'https://sidwell-backend-hjfr.onrender.com' : 'http://localhost:8000');
 
 export const CALLBACK_PATH = '/auth/callback';
 const STORE = 'sidwell.oidc';

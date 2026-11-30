@@ -117,7 +117,7 @@ Only delete the old Render database once you have confirmed the new one works.
 | `AUTH_OPTIONAL` | **`false`.** `.env.example` ships it as `true`, and `true` lets anyone in without signing in. `check_settings` refuses a strict deploy with it on, but check it anyway. |
 | `APP_SECRET_KEY` | same value as before if you migrated data; otherwise `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` |
 | `OPENROUTER_API_KEY` | **rotate it first** — it was committed earlier in this project's history |
-| `QBO_REDIRECT_URI` | `https://sidwell-backend.onrender.com/api/sources/quickbooks/callback`, and the identical URL must also be registered in the Intuit Developer dashboard |
+| `QBO_REDIRECT_URI` | `https://sidwell-backend-hjfr.onrender.com/api/sources/quickbooks/callback`, and the identical URL must also be registered in the Intuit Developer dashboard |
 
 ---
 

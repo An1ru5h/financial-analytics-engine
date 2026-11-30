@@ -16,6 +16,11 @@ __pycache__/
 *$py.class
 *.sqlite3
 *.db
+# A copy of a database is still a database: sidwell.db.bak-20261130,
+# sidwell.db-wal, dump.db.gz. The bare *.db rule misses every one.
+*.db.*
+*.db-*
+*.sqlite3.*
 .pytest_cache/
 
 # Node & Frontend

@@ -102,6 +102,14 @@ class Settings:
     # token by token.
     LLM_STREAM_TIMEOUT_SECONDS: float = float(
         os.getenv("LLM_STREAM_TIMEOUT_SECONDS", "120"))
+    # The health endpoint's model check. A key that is merely *present* reads
+    # as healthy right up until someone asks a question, so the check makes one
+    # real, tiny call. /api/health is unauthenticated, so the result is cached
+    # and at most one call is made per TTL however often it is polled.
+    LLM_VERIFY_TIMEOUT_SECONDS: float = float(
+        os.getenv("LLM_VERIFY_TIMEOUT_SECONDS", "8"))
+    LLM_VERIFY_TTL_SECONDS: float = float(
+        os.getenv("LLM_VERIFY_TTL_SECONDS", "300"))
     AZURE_OPENAI_API_VERSION: str = os.getenv("AZURE_OPENAI_API_VERSION", "2024-10-21")
     # Where the model runs (e.g. ap-southeast-2, australiaeast, centralindia, me-central-1) and the
     # regions the customer's data may be processed in. In private mode, when DATA_REGIONS is set the

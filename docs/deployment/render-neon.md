@@ -119,6 +119,38 @@ Only delete the old Render database once you have confirmed the new one works.
 | `OPENROUTER_API_KEY` | **rotate it first** — it was committed earlier in this project's history |
 | `QBO_REDIRECT_URI` | `https://sidwell-backend-hjfr.onrender.com/api/sources/quickbooks/callback`, and the identical URL must also be registered in the Intuit Developer dashboard |
 
+### Check the AI key works, not just that it is set
+
+`GET /api/health` reports `llm.configured`, which only means a non-empty
+string is present. A revoked OpenRouter key is well-formed and reads as
+configured right up until a user asks a question and the provider answers
+`401 {"message": "User not found."}`.
+
+```sh
+curl -s 'https://sidwell-backend-hjfr.onrender.com/api/health?verify_ai=true' | python -m json.tool
+```
+
+`llm.verified.status` is the answer: `ok`, `unauthorized` (the key is set but
+refused -- replace it and redeploy), `model_unavailable` (the provider does not
+offer `LLM_PLANNER_MODEL` / `LLM_EXPLAINER_MODEL`), `rate_limited` (throttled or
+out of credit), `unreachable`, `disabled`, or `unverified` if no check has run
+yet. An `unauthorized` or `unreachable` verdict also makes the overall `status`
+`degraded`, so a dead key is visible without reading the detail.
+
+The service also runs one check a moment after boot and logs the result, so a
+bad key appears in the Render log rather than waiting for a user to find it.
+
+**That call costs a request, so it is cached and throttled**: at most one
+provider call per `LLM_VERIFY_TTL_SECONDS` (default 300) however often the
+endpoint is polled. This matters because `/api/health` needs no authentication
+-- without the throttle it would be a way for anyone to spend the deployment's
+credits. Without `?verify_ai=true` the endpoint reports the last known verdict
+and calls nothing, so a monitoring poll stays free.
+
+Rotating the key is two places, not one: `OPENROUTER_API_KEY` in the Render
+dashboard **and** `backend/.env` for local development. `.env` is read once at
+import, so a local `uvicorn --reload` will not pick up a new key -- restart it.
+
 ---
 
 ## 2a. The frontend's backend address

@@ -300,6 +300,8 @@ class _Fine(_Boom):
 
 def _fresh_verify(monkeypatch, client):
     """A clean verification cache pointed at `client`."""
+    monkeypatch.setattr(config.settings, "LLM_PROVIDER", "openrouter")
+    monkeypatch.setattr(config.settings, "LLM_API_KEY", "test-key")
     monkeypatch.setattr(llm, "client", client)
     monkeypatch.setitem(llm._verify_state, "checked_at", None)
     monkeypatch.setitem(llm._verify_state, "status", "unverified")

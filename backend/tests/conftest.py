@@ -18,6 +18,16 @@ os.environ["APP_DATABASE_URL"] = f"sqlite:///{_TEST_DB_PATH}"
 os.environ["DATABASE_URL"] = f"sqlite:///{_TEST_DB_PATH}"
 os.environ.setdefault("AUTH_OPTIONAL", "true")
 
+# A developer machine has backend/.env with a real AI key; CI has neither the
+# file nor the vars. That difference silently changed what the suite proved:
+# llm._run_check() consults is_configured() before it calls the client a test
+# installed, so the health-verification tests passed locally and failed in CI
+# with every status collapsed to "not_configured". Emptying the keys here
+# means tests run against the CI environment, not the developer's, and a test
+# that needs a configured provider says so itself with monkeypatch.
+os.environ["LLM_API_KEY"] = ""
+os.environ["OPENROUTER_API_KEY"] = ""
+
 
 def _cleanup_test_db():
     try:

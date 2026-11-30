@@ -33,9 +33,11 @@ const FREQUENCIES = [
  *
  * The source has to afford it. Every sync re-reads the whole table and
  * replaces it -- there is no cursor -- so a 5-minute schedule against
- * QuickBooks, Xero or NetSuite would meet the provider's rate limit, and five
- * failures in a row auto-pause the schedule. The visible result would be sync
- * quietly stopping, which is worse than not offering it.
+ * QuickBooks, Xero or NetSuite means 288 full copies a day of a ledger that
+ * changes a few times a day. Intuit's documented limit is 500 requests a
+ * minute per company, which a small table will not reach; the real risk is a
+ * large paging table, and five failures in a row auto-pause the schedule, so
+ * the visible result is sync quietly stopping.
  *
  * The host has to keep it. The scheduler runs inside the API process, and the
  * hosted free tier sleeps after ~15 minutes idle, so there a sub-hourly pull

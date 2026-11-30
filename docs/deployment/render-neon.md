@@ -9,8 +9,13 @@ what the product may honestly claim on this host.
 
 | Limit | Status |
 |---|---|
-| Free Postgres **expires after 90 days** and is deleted, not downgraded | **Fixed** — the database is on Neon, whose free plan has no expiry |
-| Free web service **sleeps after ~15 min idle**, and the scheduler lives in that process | **Still live** — see §3 |
+| Free Postgres **expires 30 days after creation**, then a 14-day grace period, then Render deletes it with all its data | **Fixed** — the database is on Neon, whose free plan has no expiry |
+| Free web service **sleeps after 15 min idle**, and the scheduler lives in that process | **Still live** — see §3 |
+
+> Checked against Render's and Neon's own documentation on 2026-11-30. An
+> earlier version of this file said 90 days, which was the figure in Render's
+> original free-tier launch post; the current docs say 30. If you have a Render
+> free database today, it has less time than that number implied.
 
 ---
 
@@ -23,10 +28,25 @@ Only you can do this part; it needs an account.
    host:
    `postgresql://USER:PASSWORD@ep-xxx-yyy.region.aws.neon.tech/neondb?sslmode=require`
 
-   Direct, not pooled: SQLAlchemy already maintains its own pool
-   (`DB_POOL_SIZE=10`, `DB_MAX_OVERFLOW=20` — `app/core/config.py:50`), so
-   PgBouncer underneath stacks two poolers for no benefit and adds
-   transaction-mode restrictions Alembic does not need to deal with.
+   **Direct, not pooled — and this goes against Neon's general advice**, so
+   here is the reasoning. Neon's docs recommend the pooled (`-pooler`) string
+   for application traffic and the direct string for schema migrations,
+   `pg_dump`, and anything using session state. That split assumes two
+   variables and a serverless, connection-per-request app. This app is
+   neither:
+
+   - It is **one long-lived uvicorn process**, not a function per request.
+     SQLAlchemy already pools (`DB_POOL_SIZE=10` + `DB_MAX_OVERFLOW=20` =
+     30 connections, `app/core/config.py:50`), against a direct-connection
+     limit of ~104 on Neon's 0.25 CU free compute. There is no connection
+     exhaustion problem for PgBouncer to solve.
+   - The start command is `alembic upgrade head && uvicorn …`, so **the same
+     URL runs migrations on every boot** — the exact case Neon says to use the
+     direct string for. One variable that is direct is correct; one variable
+     that is pooled would be wrong.
+
+   If this ever moves to a serverless runtime, or runs many replicas, revisit
+   this and add a second pooled variable for query traffic.
 
 3. In the Render dashboard, set `APP_DATABASE_URL` to that string.
    `render.yaml` now declares it `sync: false`, so it is dashboard-only and
@@ -40,6 +60,34 @@ the engine is built with `pool_pre_ping=True` and `pool_recycle=300`
 (`app/db/session.py`), so a connection that died while the compute was
 suspended is detected and replaced rather than handed to a request.
 `postgres://` URLs are normalised to `postgresql://` automatically.
+
+### Neon's free limits, and the one that interacts with sync cadence
+
+Per Neon's plans page: **1 GB storage per project** (20 GB across the account),
+**100 CU-hours per project per month**, 10 branches, 5 GB egress. Scale-to-zero
+is fixed at 5 minutes on this plan and cannot be turned off.
+
+The CU-hour budget is the one worth doing arithmetic on, because **sync
+frequency spends it**. The free compute floor is 0.25 CU, so 100 CU-hours is
+roughly **400 hours of awake database** a month, against ~730 hours in a month:
+
+| Sync cadence | Roughly how long the compute stays awake | CU-hours/month |
+|---|---|---|
+| Hourly | ~6 min per hour (the pull, then the 5-min idle timeout) | ~18 |
+| Every 15 min | ~45% of the time | ~80 — close to the cap |
+| Every 5 min | never suspends at all | ~180 — **over the cap** |
+
+Past 100 CU-hours Neon suspends the project's compute until the next billing
+period. So a 5-minute schedule would not merely be skipped by a sleeping web
+service: in a month where it did run, it would exhaust the database budget and
+take the app down with it. That is a second, independent reason for the
+sub-hourly gate in §3 — and unlike the sleep problem, **it does not go away by
+paying Render.**
+
+One consequence worth keeping: the keep-awake ping in §3 must stay on
+`/api/health/live`, which touches no database. Pinging `/api/health` or
+`/api/health/ready` instead would hold the Neon compute awake around the clock
+and spend the entire CU-hour budget on health checks.
 
 ### Moving existing data
 

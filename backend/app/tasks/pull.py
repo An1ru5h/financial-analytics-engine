@@ -72,11 +72,15 @@ def sub_hourly_refusal(frequency: str, source_kind: str):
         )
     if (source_kind or "").lower() in SQL_KINDS:
         return None
+    every = FREQUENCIES[frequency].seconds // 60
     return (
-        f"A {FREQUENCIES[frequency].seconds // 60}-minute sync isn't available for "
-        f"'{source_kind}'. Each sync re-reads the whole table, which would hit the "
-        "provider's rate limit and auto-pause the schedule after five failures. "
-        "Hourly is the fastest safe option here."
+        f"A {every}-minute sync isn't available for '{source_kind}'. Each sync "
+        f"re-reads the whole table -- there is no incremental cursor -- so this "
+        f"would take {24 * 60 // every} full copies a day of a ledger that changes "
+        "a few times a day. On a large table that also risks the provider's rate "
+        "limit (Intuit allows 500 requests a minute per company, and a big table "
+        "pages), and five failures in a row auto-pause the schedule. Hourly is the "
+        "fastest useful option here."
     )
 
 MAX_RETRIES = 3

@@ -1,8 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { API_ENDPOINTS, apiDownload, apiFetch } from '../../config/api';
-import { monthLabel } from '../close/format';
+import { lastFullMonth, monthLabel } from '../close/format';
 
 const C = API_ENDPOINTS;
+
+// Creating the demo group writes a fictional Australian parent with Indian,
+// UAE and New Zealand subsidiaries into the signed-in org. That is useful for
+// a demo and wrong in a customer's workspace, where it would sit alongside
+// their real entities, so it is off unless a build asks for it.
+const DEMO_DATA_ENABLED = process.env.REACT_APP_DEMO_DATA === 'true';
 
 function money(n, cur = '') {
   if (n == null || Number.isNaN(Number(n))) return '—';
@@ -497,7 +503,10 @@ export default function ConsolidationWorkspace() {
   const [groupId, setGroupId] = useState(null);
   const [group, setGroup] = useState(null);
   const [tab, setTab] = useState('consolidate');
-  const [month, setMonth] = useState('2026-10');
+  // lastFullMonth(), not a hardcoded '2026-10': a pinned month silently
+  // shows the wrong period to anyone opening this after October 2026.
+  // CloseWorkspace.js:542 already does it this way.
+  const [month, setMonth] = useState(lastFullMonth());
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -541,7 +550,7 @@ export default function ConsolidationWorkspace() {
             )}
             <input type="month" className="border border-slate-300 rounded-xl px-3 py-2 text-sm bg-white" value={month}
               onChange={(e) => setMonth(e.target.value)} aria-label="Month" />
-            <Btn onClick={createDemo}>Create demo group</Btn>
+            {DEMO_DATA_ENABLED && <Btn onClick={createDemo}>Create demo group</Btn>}
           </div>
         </div>
 
@@ -550,10 +559,19 @@ export default function ConsolidationWorkspace() {
 
         {groups && groups.length === 0 && (
           <Card title="No groups yet">
-            <p className="text-sm text-slate-600 mb-3">
-              Create the demo group: an Australian parent with Indian, UAE and New Zealand subsidiaries, with two intercompany breaks to explain.
-            </p>
-            <Btn primary onClick={createDemo}>Create demo group</Btn>
+            {DEMO_DATA_ENABLED ? (
+              <>
+                <p className="text-sm text-slate-600 mb-3">
+                  Create the demo group: an Australian parent with Indian, UAE and New Zealand subsidiaries, with two intercompany breaks to explain.
+                </p>
+                <Btn primary onClick={createDemo}>Create demo group</Btn>
+              </>
+            ) : (
+              <p className="text-sm text-slate-600">
+                A group needs its entities and an account mapping before it can be
+                consolidated. Set those up under Entities &amp; mapping once a group exists.
+              </p>
+            )}
           </Card>
         )}
 

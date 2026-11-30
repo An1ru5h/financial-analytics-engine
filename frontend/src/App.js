@@ -22,11 +22,13 @@ import useServerWakeup, { SLOW_AFTER_MS } from './hooks/useServerWakeup';
 import { onAuthUserChange, completeCustomTokenSignIn } from './firebase';
 import { API_ENDPOINTS, apiFetch, apiStream } from './config/api';
 
-const DEFAULT_USER = {
-  uid: 'local-dev-user',
-  email: 'investor@sidwell.ai',
-  displayName: 'Investor',
-};
+// There is deliberately no default user. A fabricated one made an
+// unauthenticated visitor render as a signed-in owner: the account menu showed
+// investor@sidwell.ai, and `me` claimed role "owner" with
+// can_manage_permissions, so Invite-teammate and API-keys appeared before
+// /api/me had answered -- and stayed if it never did. The backend returns 401
+// for an anonymous caller (AUTH_OPTIONAL=false), so the UI must be able to say
+// "not signed in" rather than guess.
 
 const INVITE_PATH_PREFIX = '/invite/';
 // Paths that open the Connectors tab directly. /connectors is where the
@@ -59,10 +61,17 @@ function App() {
   const [isSmallScreen, setIsSmallScreen] = useState(typeof window !== 'undefined' ? window.innerWidth < 768 : false);
 
   // Auth state
-  const [user, setUser] = useState(DEFAULT_USER);
+  const [user, setUser] = useState(null);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
-  const [authReady, setAuthReady] = useState(true);
-  const [me, setMe] = useState({ role: 'owner', email: 'investor@sidwell.ai', name: 'Investor', can_manage_permissions: true });
+  // false until Firebase has reported: "we don't know yet" is a real state and
+  // is not the same as "signed out".
+  const [authReady, setAuthReady] = useState(false);
+  // null until /api/me answers. Every consumer reads it with `me?.`, so an
+  // unknown account grants nothing instead of assuming owner.
+  const [me, setMe] = useState(null);
+  // /api/me failed rather than merely not having answered. Kept apart so the
+  // menu can say so instead of showing a blank account as though it were real.
+  const [meFailed, setMeFailed] = useState(false);
 
   // Dataset selection + persisted history
   const [datasets, setDatasets] = useState([]);
@@ -212,8 +221,14 @@ function App() {
   const loadMe = async () => {
     try {
       setMe(await apiFetch(API_ENDPOINTS.me));
+      setMeFailed(false);
     } catch (e) {
-      /* backend not reachable yet */
+      // Don't invent an account. Leaving `me` null keeps owner-only actions
+      // hidden, and the flag lets the menu admit the call failed -- the empty
+      // catch here is what used to make a fabricated identity persist for the
+      // whole session.
+      setMe(null);
+      setMeFailed(true);
     }
   };
 
@@ -292,7 +307,7 @@ function App() {
   // Listen to Firebase auth changes (falls back to default user when unauthenticated)
   useEffect(() => {
     const unsubscribe = onAuthUserChange((currentUser) => {
-      setUser(currentUser || DEFAULT_USER);
+      setUser(currentUser || null);
       setAuthReady(true);
     });
     return () => unsubscribe();
@@ -1077,15 +1092,15 @@ function App() {
                   />
                 ) : (
                   <div className="w-7 h-7 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center shrink-0">
-                    {((user?.displayName || user?.email || 'I'))[0].toUpperCase()}
+                    {((user?.displayName || user?.email || '?'))[0].toUpperCase()}
                   </div>
                 )}
                 <div className={`flex flex-col text-left overflow-hidden transition-all duration-500 ${isExpanded ? 'opacity-100 max-w-[130px]' : 'opacity-0 max-w-0 pointer-events-none'}`}>
                   <span className="text-xs font-semibold text-slate-800 truncate">
-                    {user?.displayName || 'Investor'}
+                    {user?.displayName || user?.email || (authReady ? 'Not signed in' : 'Checking…')}
                   </span>
                   <span className="text-[10px] text-slate-400 truncate">
-                    {user?.email || 'investor@sidwell.ai'}
+                    {user?.displayName ? user?.email : ''}
                   </span>
                 </div>
               </button>
@@ -1093,8 +1108,15 @@ function App() {
               {isUserMenuOpen && isExpanded && (
                 <div className="absolute bottom-full left-0 right-0 mb-2 bg-white rounded-xl shadow-xl border border-slate-200 p-1.5 z-50 animate-in fade-in zoom-in-95">
                   <div className="px-3 py-2 border-b border-slate-100">
-                    <p className="text-xs font-semibold text-slate-900 truncate">{user?.displayName || 'Investor'}</p>
-                    <p className="text-[10px] text-slate-400 truncate">{user?.email || 'investor@sidwell.ai'}</p>
+                    <p className="text-xs font-semibold text-slate-900 truncate">
+                      {user?.displayName || user?.email || (authReady ? 'Not signed in' : 'Checking…')}
+                    </p>
+                    <p className="text-[10px] text-slate-400 truncate">{user?.displayName ? user?.email : ''}</p>
+                    {meFailed && (
+                      <p className="mt-1 text-[10px] text-amber-700">
+                        Couldn’t load your account. Some actions are hidden until it loads.
+                      </p>
+                    )}
                   </div>
                   {me?.role === 'owner' && (
                     <button
@@ -1323,12 +1345,14 @@ function App() {
                     <img src={user.photoURL} alt="Avatar" className="w-8 h-8 rounded-full object-cover" />
                   ) : (
                     <div className="w-8 h-8 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center">
-                      {(user?.displayName || user?.email || 'I')[0].toUpperCase()}
+                      {(user?.displayName || user?.email || '?')[0].toUpperCase()}
                     </div>
                   )}
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-slate-900 truncate">{user?.displayName || 'Investor'}</p>
-                    <p className="text-[10px] text-slate-500 truncate">{user?.email || 'investor@sidwell.ai'}</p>
+                    <p className="text-xs font-semibold text-slate-900 truncate">
+                      {user?.displayName || user?.email || (authReady ? 'Not signed in' : 'Checking…')}
+                    </p>
+                    <p className="text-[10px] text-slate-500 truncate">{user?.displayName ? user?.email : ''}</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">

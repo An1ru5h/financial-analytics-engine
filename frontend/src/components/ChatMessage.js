@@ -166,8 +166,13 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName, onRetry
     const slug = docTitle.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
     const filename = `sidwell_${slug}_${new Date().toISOString().slice(0, 10)}.html`;
     const generatedAt = new Date().toLocaleString();
-    const traceId = message.audit_metadata?.trace_id || 'AUDIT-TRACE-ACTIVE';
-    const warehouse = message.audit_metadata?.target_warehouse || 'Analytics Mart';
+    // 'Not reported', matching the in-chat audit panel exactly. These used to
+    // fall back to 'AUDIT-TRACE-ACTIVE' and 'Analytics Mart' -- a trace id and
+    // a warehouse that do not exist, asserted in a document a reader is meant
+    // to treat as evidence. An exported brief may not claim more than the
+    // panel it was exported from.
+    const traceId = message.audit_metadata?.trace_id || 'Not reported';
+    const warehouse = message.audit_metadata?.target_warehouse || 'Not reported';
     // The backend appends a "download it below" line for the chat UI. Inside the
     // downloaded file that sentence points at nothing, so it is dropped here.
     const narrativeForDocument = reportSpec
@@ -706,9 +711,20 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName, onRetry
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-950 text-emerald-400 border border-emerald-800 font-sans font-semibold">
-                    {message.audit_metadata?.raw_rows_egressed ?? 0} Raw Rows Egressed
-                  </span>
+                  {/* Only when the number is known. `?? 0` rendered a
+                      confident "0 Raw Rows Egressed" -- the strongest claim
+                      this panel makes -- out of a missing value. Zero rows
+                      leaving the customer's database is a fact worth stating;
+                      not knowing is not. */}
+                  {typeof message.audit_metadata?.raw_rows_egressed === 'number' ? (
+                    <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-950 text-emerald-400 border border-emerald-800 font-sans font-semibold">
+                      {message.audit_metadata.raw_rows_egressed} Raw Rows Egressed
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded text-[10px] bg-slate-800 text-slate-400 border border-slate-700 font-sans">
+                      Rows egressed not reported
+                    </span>
+                  )}
                   <span className="px-2 py-0.5 rounded text-[10px] bg-slate-800 text-slate-300 font-sans">
                     Audit Lineage Verified
                   </span>

@@ -121,6 +121,46 @@ Only delete the old Render database once you have confirmed the new one works.
 
 ---
 
+## 2a. The frontend's backend address
+
+The app is a static build on Firebase Hosting, so **the backend URL is baked
+into the bundle at build time** -- there is no runtime setting to change
+afterwards. It comes from `REACT_APP_API_BASE_URL`, read in
+`frontend/src/config/api.js` and `frontend/src/auth/oidc.js`.
+
+Both files fall back to `https://sidwell-backend-hjfr.onrender.com` when the
+variable is unset, so a fresh checkout builds against the right service with no
+configuration. **The trap is a local `frontend/.env`**, which is gitignored and
+therefore invisible in a diff or a review:
+
+```sh
+# frontend/.env -- not in git, overrides the fallback for `npm run build`
+REACT_APP_API_BASE_URL=https://sidwell-backend-hjfr.onrender.com
+```
+
+An env var wins over the fallback, so a stale `.env` silently points a
+production build at the wrong backend while every source file reads correctly.
+This happened: after the service moved to `sidwell-backend-hjfr`, `.env` still
+named the old dead host, and the built bundle called it even though both source
+files had been updated.
+
+**Check the built bundle, not the source**, before deploying:
+
+```sh
+grep -o 'sidwell-backend[a-z-]*\.onrender\.com' frontend/build/static/js/main.*.js | sort -u
+```
+
+`frontend/.env.development.local` does the same for `npm start` only
+(`http://localhost:8000`); CRA does not load `.development.local` files during a
+build, so it cannot affect a deploy.
+
+One other build-time flag: `REACT_APP_DEMO_DATA=true` restores the "Create demo
+group" button, which writes fictional entities into the signed-in org. Leave it
+unset for anything a customer touches -- unset, CRA eliminates the branch
+entirely, so the demo path is not even shipped.
+
+---
+
 ## 3. The sleep problem, and what to do about it
 
 A free Render web service spins down after ~15 minutes without traffic.

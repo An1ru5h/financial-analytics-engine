@@ -18,6 +18,33 @@ def secret(name: str, default: str = "") -> str:
     return os.getenv(name, default)
 
 
+def _db_url(raw: str) -> str:
+    """Normalise a database URL and name its driver explicitly.
+
+    Two separate problems, both of which can take a deploy down:
+
+    * Render/Heroku/Supabase hand out `postgres://`, which SQLAlchemy has not
+      accepted since 1.4.
+    * A bare `postgresql://` leaves the choice of DBAPI to SQLAlchemy's
+      default -- and that default CHANGED in SQLAlchemy 2.1 from psycopg2 to
+      psycopg (v3). requirements.txt ships psycopg2-binary, not psycopg, so an
+      unpinned install resolved to 2.1 and died on boot with
+      `ModuleNotFoundError: No module named 'psycopg'`, inside
+      `alembic upgrade head`, before uvicorn ever started.
+
+    So say psycopg2. A URL that already names a driver
+    (`postgresql+asyncpg://`) is left alone.
+    app/connectors/sqlalchemy_connector.py:29 already does this for customer
+    source connections; this is the same rule for our own database.
+    """
+    url = raw.strip()
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+    if url.startswith("postgresql://"):
+        url = "postgresql+psycopg2://" + url[len("postgresql://"):]
+    return url
+
+
 def _flag(name: str, default: bool) -> bool:
     raw = os.getenv(name)
     return default if raw is None or raw.strip() == "" else raw.strip().lower() in {"1", "true", "yes", "on"}
@@ -39,12 +66,12 @@ class Settings:
 
     # App-state database (organizations, users, data sources, datasets, history).
     # Falls back to the legacy DATABASE_URL, then to local SQLite for dev.
-    APP_DATABASE_URL: str = secret(
+    APP_DATABASE_URL: str = _db_url(secret(
         "APP_DATABASE_URL",
         secret("DATABASE_URL", "sqlite:///./sidwell.db"),
-    )
+    ))
     # Kept for backwards compatibility / the auto-seed path.
-    DATABASE_URL: str = secret("DATABASE_URL", "sqlite:///./sidwell.db")
+    DATABASE_URL: str = _db_url(secret("DATABASE_URL", "sqlite:///./sidwell.db"))
 
     # Database connection pool settings (for PostgreSQL/MySQL)
     DB_POOL_SIZE: int = int(os.getenv("DB_POOL_SIZE", "10"))

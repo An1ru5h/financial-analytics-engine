@@ -210,3 +210,54 @@ def test_the_model_must_run_where_the_data_lives():
     ok = {**bedrock, "EGRESS_ALLOWLIST": ["bedrock-runtime.ap-southeast-2.amazonaws.com"]}
     assert check_settings(_settings(**ok)) == []
     assert check_settings(_settings(**{**base, "LLM_PROVIDER": "disabled", "LLM_REGION": ""})) == []
+
+
+# --- the database URL: driver, not luck --------------------------------------
+# A bare postgresql:// URL leaves the DBAPI to SQLAlchemy's default, and that
+# default changed in SQLAlchemy 2.1 from psycopg2 to psycopg (v3). We ship
+# psycopg2-binary, so an unbounded install resolved to 2.1 on Render and the
+# service died inside `alembic upgrade head`:
+#   ModuleNotFoundError: No module named 'psycopg'
+# These tests pin the rule that replaced that coincidence.
+
+def test_a_bare_postgresql_url_names_psycopg2():
+    assert config._db_url("postgresql://u:p@h/db") == "postgresql+psycopg2://u:p@h/db"
+
+
+def test_a_render_style_postgres_url_is_normalised_and_gets_the_driver():
+    # Render, Heroku and Supabase hand out postgres://, which SQLAlchemy has
+    # not accepted since 1.4.
+    assert config._db_url("postgres://u:p@h/db") == "postgresql+psycopg2://u:p@h/db"
+
+
+def test_a_url_that_already_names_a_driver_is_left_alone():
+    for url in ("postgresql+psycopg2://u:p@h/db", "postgresql+asyncpg://u:p@h/db",
+                "mysql+pymysql://u:p@h/db"):
+        assert config._db_url(url) == url
+
+
+def test_sqlite_is_untouched():
+    # check_settings keys off the sqlite prefix, so this must not drift.
+    assert config._db_url("sqlite:///./sidwell.db") == "sqlite:///./sidwell.db"
+    assert check_settings(_settings(
+        ENVIRONMENT="production", AUTH_OPTIONAL=False, APP_SECRET_KEY="k" * 44,
+        APP_DATABASE_URL=config._db_url("sqlite:///./sidwell.db"),
+    )) == ["APP_DATABASE_URL points at SQLite; use PostgreSQL."]
+
+
+def test_the_engine_and_alembic_agree_on_the_driver():
+    # alembic/env.py sets sqlalchemy.url from settings.APP_DATABASE_URL, and
+    # session.py builds the engine from the same value. If only one of them
+    # were normalised, migrations and the app would use different DBAPIs.
+    from app.db import session
+    assert session._normalize("postgres://u:p@h/db") == config._db_url("postgres://u:p@h/db")
+
+
+def test_the_query_string_survives_normalisation():
+    # Neon's string carries sslmode and channel_binding; losing them would
+    # turn a TLS-required connection into a plaintext attempt.
+    url = "postgres://u:p@ep-x.aws.neon.tech/neondb?sslmode=require&channel_binding=require"
+    assert config._db_url(url) == (
+        "postgresql+psycopg2://u:p@ep-x.aws.neon.tech/neondb"
+        "?sslmode=require&channel_binding=require"
+    )

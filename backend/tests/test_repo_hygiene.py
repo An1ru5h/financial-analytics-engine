@@ -16,7 +16,11 @@ REPO = os.path.dirname(BACKEND)
 # Files that hold secrets or customer data and must never be tracked.
 FORBIDDEN_FILES = re.compile(
     r"(^|/)(\.env(\.[^/]*)?|render\.env|[^/]*\.env)$|firebase-service-account[^/]*\.json$|"
-    r"serviceAccountKey[^/]*\.json$|-firebase-adminsdk-[^/]*\.json$|\.(pem|key|p12|pfx)$|\.(db|sqlite3?)$|"
+    r"serviceAccountKey[^/]*\.json$|-firebase-adminsdk-[^/]*\.json$|\.(pem|key|p12|pfx)$|"
+    # A copy of a database is still a database. A bare \.(db|sqlite3?)$ missed
+    # sidwell.db.bak-20261130-153654, sidwell.db-wal and dump.db.gz -- all of
+    # which hold users, email addresses, OTP hashes and encrypted credentials.
+    r"\.(db|sqlite3?)([.\-][^/]*)?$|"
     r"(^|/)secrets/"
 )
 ALLOWED_FILES = {".env.example", "sidwell.env.example"}

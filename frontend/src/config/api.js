@@ -118,13 +118,76 @@ function networkError() {
 }
 
 /**
+ * How long any one request may take before it is abandoned.
+ *
+ * `fetch` has no timeout of its own: a request to a sleeping or wedged server
+ * stays pending indefinitely, and the caller's loading state stays on screen
+ * with nothing to explain it. That is the single most common way this app
+ * looked broken when it was merely waiting.
+ *
+ * 30s is deliberately generous. A cold start on a sleeping free-tier host can
+ * take most of that, so a tighter limit would abandon requests that were going
+ * to succeed. Callers that know their work is slower (a close run, a large
+ * upload) pass their own `timeoutMs`.
+ */
+const REQUEST_TIMEOUT_MS = 30000;
+
+/** Raised when the server was reachable but never finished answering in time. */
+function timeoutError(ms) {
+  const err = new Error(
+    `The Sidwell server did not respond within ${Math.round(ms / 1000)}s. `
+    + 'It may be starting up — try again in a moment.'
+  );
+  err.status = 0;
+  err.isNetworkError = true;
+  err.isTimeout = true;
+  return err;
+}
+
+/**
+ * An AbortSignal that fires after `ms`, and also when the caller's own
+ * `external` signal fires.
+ *
+ * Composed by hand rather than with `AbortSignal.any`, which is too recent to
+ * rely on in every browser this has to run in. `timedOut` lets the caller tell
+ * the two cases apart: a timeout is an error to report, while a caller's abort
+ * (hitting Stop) is an expected unwind and must stay an AbortError.
+ */
+function abortAfter(ms, external) {
+  const controller = new AbortController();
+  const state = { timedOut: false, done: () => {}, signal: controller.signal };
+
+  const timer = setTimeout(() => {
+    state.timedOut = true;
+    controller.abort();
+  }, ms);
+
+  const onExternal = () => controller.abort();
+  if (external) {
+    if (external.aborted) controller.abort();
+    else external.addEventListener('abort', onExternal, { once: true });
+  }
+
+  state.done = () => {
+    clearTimeout(timer);
+    if (external) external.removeEventListener('abort', onExternal);
+  };
+  return state;
+}
+
+/**
  * fetch wrapper that attaches the Firebase ID token and JSON headers.
  * Throws an Error with the backend `detail` message on non-2xx, or a friendly
  * network-error message when the request never reached the server.
  */
-export async function apiFetch(url, { method = 'GET', body, headers = {} } = {}) {
+export async function apiFetch(
+  url,
+  { method = 'GET', body, headers = {}, timeoutMs = REQUEST_TIMEOUT_MS, signal } = {}
+) {
   const token = await getIdToken();
+  const guard = abortAfter(timeoutMs, signal);
   let res;
+  let text;
   try {
     res = await fetch(url, {
       method,
@@ -134,11 +197,21 @@ export async function apiFetch(url, { method = 'GET', body, headers = {} } = {})
         ...headers,
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: guard.signal,
     });
-  } catch {
+    // Reading the body stays inside the guarded window. A server that sends
+    // headers and then stalls mid-body is just as stuck as one that never
+    // answered, and clearing the timer at the end of `fetch` would miss it.
+    text = await res.text();
+  } catch (err) {
+    if (guard.timedOut) throw timeoutError(timeoutMs);
+    // The caller aborted on purpose (a Stop button, an unmounting screen).
+    // That is not a failure to report, so it keeps its AbortError identity.
+    if (err && err.name === 'AbortError') throw err;
     throw networkError();
+  } finally {
+    guard.done();
   }
-  const text = await res.text();
   let data = null;
   try {
     data = text ? JSON.parse(text) : null;
@@ -256,19 +329,27 @@ export async function apiStream(url, { body, onEvent, signal, idleMs = STREAM_ID
 }
 
 /** POST JSON (or GET, when body is undefined) and save the binary response (CSV/XLSX) as a download. */
-export async function apiDownload(url, body, fallbackName = 'sidwell-output') {
+export async function apiDownload(url, body, fallbackName = 'sidwell-output', { timeoutMs = 60000 } = {}) {
   const token = await getIdToken();
+  // Longer than a plain request: the server builds the workbook before it can
+  // send the first byte. Still bounded, so a wedged export stops the spinner.
+  const guard = abortAfter(timeoutMs);
   let res;
   try {
     res = await fetch(url, body === undefined
-      ? { method: 'GET', headers: token ? { Authorization: `Bearer ${token}` } : {} }
+      ? { method: 'GET', headers: token ? { Authorization: `Bearer ${token}` } : {}, signal: guard.signal }
       : {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify(body),
+        signal: guard.signal,
       });
-  } catch {
+  } catch (err) {
+    if (guard.timedOut) throw timeoutError(timeoutMs);
+    if (err && err.name === 'AbortError') throw err;
     throw networkError();
+  } finally {
+    guard.done();
   }
   if (!res.ok) {
     let detail = res.statusText;

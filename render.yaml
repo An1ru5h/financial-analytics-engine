@@ -1,6 +1,19 @@
-databases:
-  - name: sidwell-appdb
-    plan: free
+# The database is NOT declared here any more: it lives on Neon.
+#
+# Render's free Postgres plan expires after 90 days and the database is then
+# deleted, not downgraded -- which gave pilot close data a deletion date. Neon's
+# free plan has no expiry, so APP_DATABASE_URL is set in the Render dashboard
+# (sync: false below) and points there instead.
+#
+#   databases:
+#     - name: sidwell-appdb
+#       plan: free
+#
+# Before removing the old Render database, move anything worth keeping:
+#   pg_dump --no-owner --no-privileges "$RENDER_EXTERNAL_URL" > sidwell.sql
+#   psql "$NEON_URL" < sidwell.sql
+# Keep APP_SECRET_KEY identical when you do: it encrypts stored connector
+# credentials, and a new key leaves those rows undecryptable.
 
 services:
   - type: web
@@ -14,6 +27,14 @@ services:
         value: 3.10.12
       - key: ENVIRONMENT
         value: production
+      # Off, and it has to be: a free web service sleeps after ~15 minutes idle
+      # and the scheduler runs inside it, so a 5- or 15-minute pull would be
+      # skipped rather than run late. The sync menu is built from this, so the
+      # UI stops offering a cadence this host will not keep. Turn it on only
+      # once the service no longer sleeps (a paid plan, or an external ping --
+      # see docs/deployment/render-neon.md).
+      - key: SUB_HOURLY_SYNC_ENABLED
+        value: "false"
       - key: AUTH_OPTIONAL
         value: "false"
       - key: CORS_ORIGINS
@@ -22,10 +43,11 @@ services:
         value: gen-lang-client-0909859049
       - key: FRONTEND_BASE_URL
         value: https://sidwell.web.app
+      # Neon's DIRECT connection string (no `-pooler` in the host). SQLAlchemy
+      # already maintains its own pool, so PgBouncer underneath it stacks two
+      # poolers for no benefit. Set in the dashboard, never committed.
       - key: APP_DATABASE_URL
-        fromDatabase:
-          name: sidwell-appdb
-          property: connectionString
+        sync: false
       - key: APP_SECRET_KEY
         generateValue: true
       - key: OPENROUTER_API_KEY

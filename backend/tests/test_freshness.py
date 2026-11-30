@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from app.core.config import settings
 from app.db import models
 from app.tasks.pull import FREQUENCIES, SUB_HOURLY, run_pull, sub_hourly_refusal
 from app.tasks.scheduler import _job_id, get_scheduler, sync_jobs_from_db
@@ -43,7 +44,39 @@ def test_the_misfire_grace_period_never_exceeds_the_interval(frequency, schedule
     assert job.trigger.interval.total_seconds() == interval
 
 
-def test_sub_hourly_is_refused_for_metered_sources_and_allowed_for_sql():
+@pytest.fixture
+def sub_hourly_allowed(monkeypatch):
+    """A deployment whose host stays awake, so sub-hourly is a real promise.
+
+    The default is the opposite, which is why most of these tests have to ask
+    for it explicitly.
+    """
+    monkeypatch.setattr(settings, "SUB_HOURLY_SYNC_ENABLED", True)
+
+
+def test_sub_hourly_is_refused_outright_on_a_host_that_sleeps():
+    """The default deployment, and the reason has nothing to do with the source.
+
+    A free web service sleeps after ~15 minutes idle and the scheduler runs
+    inside it, so no choice of connector makes a 5-minute cadence real: the
+    pull does not run late, it does not run.
+    """
+    assert settings.SUB_HOURLY_SYNC_ENABLED is False, "the shipped default must be off"
+
+    for kind in ("postgres", "mysql", "quickbooks", "some_new_api"):
+        refusal = sub_hourly_refusal("5min", kind)
+        assert refusal, f"{kind} should be refused on a sleeping host"
+        assert "sleeps" in refusal
+        # It gives the host's reason, not the rate-limit reason. Telling a
+        # Postgres owner about provider throttling would be a lie.
+        assert "auto-pause" not in refusal
+
+    # The gate is about the rate, not about scheduling: hourly is unaffected.
+    assert sub_hourly_refusal("hourly", "quickbooks") is None
+    assert sub_hourly_refusal("daily", "postgres") is None
+
+
+def test_sub_hourly_is_refused_for_metered_sources_and_allowed_for_sql(sub_hourly_allowed):
     assert sub_hourly_refusal("5min", "postgres") is None
     assert sub_hourly_refusal("15min", "mysql") is None
     assert sub_hourly_refusal("hourly", "quickbooks") is None  # hourly is fine anywhere
@@ -58,7 +91,9 @@ def test_sub_hourly_is_refused_for_metered_sources_and_allowed_for_sql():
     assert sub_hourly_refusal("5min", "some_new_api") is not None
 
 
-def test_the_api_refuses_a_five_minute_quickbooks_schedule(db_session, make_org_owner, authed_client):
+def test_the_api_refuses_a_five_minute_quickbooks_schedule(
+    db_session, make_org_owner, authed_client, sub_hourly_allowed
+):
     user = make_org_owner()
     src = models.DataSource(org_id=user.org_id, name="QuickBooks Online", kind="quickbooks",
                             status="connected", config_json={"realm_id": "1"})
@@ -77,13 +112,54 @@ def test_the_api_refuses_a_five_minute_quickbooks_schedule(db_session, make_org_
                     json={"table_name": "invoices", "frequency": "hourly"}).status_code == 200
 
 
-def test_the_api_accepts_a_fifteen_minute_sql_schedule(data_source, make_org_owner, authed_client, db_session):
+def test_the_api_accepts_a_fifteen_minute_sql_schedule(
+    data_source, make_org_owner, authed_client, db_session, sub_hourly_allowed
+):
     owner = db_session.query(models.User).filter_by(org_id=data_source.org_id).first()
     api = authed_client(owner)
     r = api.post(f"/api/sources/{data_source.id}/schedule",
                  json={"table_name": "widgets", "frequency": "15min"})
     assert r.status_code == 200, r.text
     assert r.json()["frequency"] == "15min"
+
+
+def test_the_api_refuses_sub_hourly_for_sql_too_when_the_host_sleeps(
+    data_source, authed_client, db_session
+):
+    """No fixture here: this is the shipped default.
+
+    A direct SQL source is cheap enough to read every 15 minutes, so without
+    the host gate this would be accepted -- and then skipped for every hour
+    nobody had the app open.
+    """
+    owner = db_session.query(models.User).filter_by(org_id=data_source.org_id).first()
+    api = authed_client(owner)
+
+    r = api.post(f"/api/sources/{data_source.id}/schedule",
+                 json={"table_name": "widgets", "frequency": "15min"})
+    assert r.status_code == 400
+    assert "sleeps" in r.json()["detail"]
+
+    # Hourly on the same source still works, so nothing is unschedulable.
+    assert api.post(f"/api/sources/{data_source.id}/schedule",
+                    json={"table_name": "widgets", "frequency": "hourly"}).status_code == 200
+
+
+def test_the_api_tells_the_ui_whether_sub_hourly_is_available(
+    make_org_owner, authed_client, monkeypatch
+):
+    """The frequency menu is built from this, so it has to be reported.
+
+    Without it the UI would either offer every cadence everywhere, or hide them
+    everywhere -- and the deployment that can keep the promise is exactly the
+    one that should be allowed to offer it.
+    """
+    api = authed_client(make_org_owner())
+
+    assert api.get("/api/me").json()["capabilities"]["sub_hourly_sync"] is False
+
+    monkeypatch.setattr(settings, "SUB_HOURLY_SYNC_ENABLED", True)
+    assert api.get("/api/me").json()["capabilities"]["sub_hourly_sync"] is True
 
 
 # --- freshness recorded on the dataset -------------------------------------

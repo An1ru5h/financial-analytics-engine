@@ -452,6 +452,7 @@ export default function ConnectorsHub({
           spec={specById[detailsConnection.connector_id]}
           viewer={data?.viewer}
           busy={busy}
+          subHourlySync={Boolean(user?.capabilities?.sub_hourly_sync)}
           onClose={() => setDetailsId(null)}
           onTest={testConnection}
           onReauth={(conn) => openFlow(specById[conn.connector_id], 'reauth', conn)}

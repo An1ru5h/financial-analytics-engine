@@ -58,6 +58,11 @@ services:
       LLM_API_KEY_FILE: /run/secrets/llm_api_key
       RUN_MIGRATIONS_ON_START: "false"
       SCHEDULER_ENABLED: "false"
+      # This install has a dedicated always-on worker, so 5- and 15-minute
+      # syncs are real here and may be offered. Set on the API because it is
+      # what validates the schedule request and reports the capability to the
+      # UI; the worker below runs the pulls.
+      SUB_HOURLY_SYNC_ENABLED: "true"
     ports: ["127.0.0.1:8080:8080"]  # put the firm's TLS ingress in front; never expose plain HTTP
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -71,6 +76,7 @@ services:
       LLM_API_KEY_FILE: /run/secrets/llm_api_key
       RUN_MIGRATIONS_ON_START: "false"
       SCHEDULER_ENABLED: "true"
+      SUB_HOURLY_SYNC_ENABLED: "true"
     depends_on:
       migrate: { condition: service_completed_successfully }
 

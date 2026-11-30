@@ -29,14 +29,23 @@ const FREQUENCIES = [
 ];
 
 /**
- * Sub-hourly rates, offered only for direct SQL sources.
+ * Sub-hourly rates. Two separate things have to be true to offer them.
  *
- * Every sync re-reads the whole table and replaces it -- there is no cursor --
- * so a 5-minute schedule against QuickBooks, Xero or NetSuite would meet the
- * provider's rate limit, and five failures in a row auto-pause the schedule.
- * The visible result would be sync quietly stopping, which is worse than not
- * offering it. The backend refuses these for the same reason
- * (sub_hourly_refusal in app/tasks/pull.py); this just does not dangle them.
+ * The source has to afford it. Every sync re-reads the whole table and
+ * replaces it -- there is no cursor -- so a 5-minute schedule against
+ * QuickBooks, Xero or NetSuite would meet the provider's rate limit, and five
+ * failures in a row auto-pause the schedule. The visible result would be sync
+ * quietly stopping, which is worse than not offering it.
+ *
+ * The host has to keep it. The scheduler runs inside the API process, and the
+ * hosted free tier sleeps after ~15 minutes idle, so there a sub-hourly pull
+ * is not late -- it does not happen until someone next opens the app.
+ * `subHourlyEnabled` comes from /api/me's capabilities, which reports the
+ * deployment's own SUB_HOURLY_SYNC_ENABLED.
+ *
+ * The backend refuses both cases for the same reasons (sub_hourly_refusal in
+ * app/tasks/pull.py). This just does not dangle an option that would be
+ * refused, or worse, accepted and then skipped.
  */
 const SUB_HOURLY = [
   ['5min', 'Every 5 minutes'],
@@ -44,10 +53,19 @@ const SUB_HOURLY = [
 ];
 const SQL_KINDS = new Set(['postgres', 'postgresql', 'mysql', 'sqlite']);
 
-export function frequencyOptions(sourceKind) {
-  return SQL_KINDS.has(String(sourceKind || '').toLowerCase())
-    ? [...SUB_HOURLY, ...FREQUENCIES]
-    : FREQUENCIES;
+export function frequencyOptions(sourceKind, subHourlyEnabled = false) {
+  const sourceAffordsIt = SQL_KINDS.has(String(sourceKind || '').toLowerCase());
+  return sourceAffordsIt && subHourlyEnabled ? [...SUB_HOURLY, ...FREQUENCIES] : FREQUENCIES;
+}
+
+/**
+ * True when this source could have had sub-hourly sync and only the host is
+ * stopping it -- the one case worth explaining, because the reader would
+ * otherwise wonder why a direct SQL source cannot sync faster than hourly.
+ * A QuickBooks source is not told about an option it was never eligible for.
+ */
+export function subHourlyBlockedByHost(sourceKind, subHourlyEnabled = false) {
+  return SQL_KINDS.has(String(sourceKind || '').toLowerCase()) && !subHourlyEnabled;
 }
 
 const Section = ({ title, children, aside }) => (
@@ -91,6 +109,9 @@ export default function ConnectionDetailsPanel({
   onDisconnect,
   onChanged,
   notify,
+  // Whether this deployment keeps a sub-hourly promise. Defaults to false so
+  // a caller that does not pass it cannot accidentally offer 5-minute sync.
+  subHourlySync = false,
 }) {
   const ref = useDialog(true, onClose);
   const state = connectionState(connection, busy);
@@ -515,10 +536,17 @@ export default function ConnectionDetailsPanel({
                     onChange={(e) => setSchedDraft((d) => ({ ...d, frequency: e.target.value }))}
                     className="w-full border border-slate-200 rounded-lg px-2 py-1.5 text-xs bg-white"
                   >
-                    {frequencyOptions(connection?.kind).map(([v, l]) => (
+                    {frequencyOptions(connection?.kind, subHourlySync).map(([v, l]) => (
                       <option key={v} value={v}>{l}</option>
                     ))}
                   </select>
+                  {subHourlyBlockedByHost(connection?.kind, subHourlySync) && (
+                    <p className="mt-1 text-[11px] leading-snug text-slate-500">
+                      Faster than hourly isn&apos;t available on this server: it sleeps when
+                      nobody is using it, so a shorter schedule would be skipped rather
+                      than run early.
+                    </p>
+                  )}
                 </div>
                 <label className="sm:col-span-2 flex items-center gap-2 text-xs text-slate-700">
                   <input

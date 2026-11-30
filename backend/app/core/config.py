@@ -89,6 +89,16 @@ class Settings:
     EGRESS_ALLOWLIST: List[str] = _list("EGRESS_ALLOWLIST")
     # One worker runs scheduled pulls; API replicas leave this off.
     SCHEDULER_ENABLED: bool = _flag("SCHEDULER_ENABLED", True)
+    # Whether this deployment may offer 5- and 15-minute syncs.
+    #
+    # Off by default, because the default host does not keep that promise: a
+    # free Render web service sleeps after ~15 minutes idle and the scheduler
+    # runs inside that process, so a sub-hourly pull does not happen late -- it
+    # does not happen at all until someone next opens the app. An always-on
+    # install (deploy/private/docker-compose.yml runs a dedicated worker) sets
+    # this to true. Code cannot detect whether its host sleeps, so this is
+    # configuration rather than a guess.
+    SUB_HOURLY_SYNC_ENABLED: bool = _flag("SUB_HOURLY_SYNC_ENABLED", False)
     # Demo datasets and create_all() are conveniences for the hosted demo and
     # local dev; a customer install runs migrations and starts empty.
     SEED_SAMPLE_DATA: bool = _flag("SEED_SAMPLE_DATA", DEPLOYMENT_MODE != "private")

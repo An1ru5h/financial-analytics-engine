@@ -18,6 +18,7 @@ import pandas as pd
 from app.connectors.base import normalize_type
 from app.connectors.catalog import STATUS_AUTH_REQUIRED, classify_failure, redact_secrets, spec_for_kind
 from app.connectors.factory import get_connector
+from app.core.config import settings
 from app.db import models
 from app.db.session import SessionLocal
 from app.db.session import engine as app_engine
@@ -45,14 +46,30 @@ SUB_HOURLY = frozenset({"5min", "15min"})
 def sub_hourly_refusal(frequency: str, source_kind: str):
     """Why this source may not be pulled this often, or None when it may.
 
-    An allow-list, not a deny-list: a connector added later is refused until
-    someone decides it is cheap enough, rather than quietly inheriting a
-    5-minute schedule against a metered API.
+    Two separate reasons to refuse, and they are not interchangeable:
+
+    * the host cannot keep the promise (it sleeps, so the pull never runs),
+      which is about this deployment and applies to every source; and
+    * the source cannot afford it (a full re-read against a metered API),
+      which is about the connector.
+
+    The host is checked first, because when it applies no choice of source
+    makes the cadence real. The source check is an allow-list, not a
+    deny-list: a connector added later is refused until someone decides it is
+    cheap enough, rather than quietly inheriting a 5-minute schedule against a
+    metered API.
     """
     from app.connectors.factory import SQL_KINDS  # local: avoids a load cycle
 
     if frequency not in SUB_HOURLY:
         return None
+    if not settings.SUB_HOURLY_SYNC_ENABLED:
+        return (
+            f"A {FREQUENCIES[frequency].seconds // 60}-minute sync isn't available on "
+            "this deployment. The server sleeps when nobody is using it, and the "
+            "scheduler sleeps with it, so a sync this frequent would be skipped "
+            "rather than run late. Hourly is the fastest cadence this host keeps."
+        )
     if (source_kind or "").lower() in SQL_KINDS:
         return None
     return (

@@ -2,16 +2,27 @@ import time
 from typing import List, Optional
 
 import polars as pl
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import MetaData, Table, create_engine, inspect, text
+from sqlalchemy.dialects import mysql, postgresql
+from sqlalchemy.dialects import sqlite as sqlite_dialect
 from sqlalchemy.engine import Engine
 
 from app.connectors.base import (
+    WRITE_MODES,
     ColumnInfo,
     ConnectionResult,
     SourceConnector,
     TableInfo,
+    WriteResult,
     normalize_type,
 )
+
+_UPSERT_INSERT = {
+    "postgres": postgresql.insert,
+    "postgresql": postgresql.insert,
+    "mysql": mysql.insert,
+    "sqlite": sqlite_dialect.insert,
+}
 
 # Whitelisted source kinds -> SQLAlchemy driver prefix.
 _DRIVERS = {
@@ -33,6 +44,10 @@ def build_url(kind: str, config: dict, password: Optional[str]) -> str:
 
     driver = _DRIVERS[kind]
     host = config.get("host", "localhost")
+    from app.core import egress
+
+    if not egress.host_allowed(str(host)):
+        egress.check(f"{kind}://{host}", f"{kind} data source")  # logs and raises EgressBlocked
     port = config.get("port") or _DEFAULT_PORTS.get(kind, 5432)
     database = config.get("database", "")
     username = config.get("username", "")
@@ -52,7 +67,8 @@ def build_url(kind: str, config: dict, password: Optional[str]) -> str:
 
 
 class SQLAlchemyConnector(SourceConnector):
-    """Postgres / MySQL source. Pushdown-capable, read-only."""
+    """Postgres / MySQL source. Pushdown-capable; read-only via sa_engine(),
+    write-capable (append / upsert / replace) via write_rows()."""
 
     def __init__(self, kind: str, config: dict, password: Optional[str]):
         if kind not in _DRIVERS:
@@ -61,6 +77,7 @@ class SQLAlchemyConnector(SourceConnector):
         self._config = config or {}
         self._url = build_url(kind, self._config, password)
         self._engine: Optional[Engine] = None
+        self._write_engine: Optional[Engine] = None
 
     # -- engine lifecycle ---------------------------------------------------
     def sa_engine(self) -> Engine:
@@ -80,6 +97,29 @@ class SQLAlchemyConnector(SourceConnector):
                     else {},
                 )
         return self._engine
+
+    def _write_sa_engine(self) -> Engine:
+        # A separate pool rather than overriding sa_engine()'s
+        # postgresql_readonly=True per-call: that option is a psycopg2
+        # connection characteristic that can only be changed between
+        # transactions, so reusing the read engine would mean either
+        # threading readonly=False through every write call correctly or
+        # risking it silently staying read-only. A second, ordinary engine
+        # sidesteps that entirely -- writes just go through normal Core
+        # insert/delete, same as any non-readonly connection would.
+        if self._write_engine is None:
+            if self.kind == "sqlite":
+                self._write_engine = create_engine(self._url)
+            else:
+                self._write_engine = create_engine(
+                    self._url,
+                    pool_pre_ping=True,
+                    pool_size=2,
+                    max_overflow=1,
+                    pool_recycle=1800,
+                    connect_args={"connect_timeout": 10},
+                )
+        return self._write_engine
 
     # -- interface --------------------------------------------------------
     def test_connection(self) -> ConnectionResult:
@@ -151,3 +191,66 @@ class SQLAlchemyConnector(SourceConnector):
             result = conn.execute(text(sql))
             rows = [dict(r._mapping) for r in result]
         return pl.DataFrame(rows) if rows else pl.DataFrame()
+
+    # -- writes -------------------------------------------------------------
+    def supports_write(self) -> bool:
+        return True
+
+    def write_rows(
+        self,
+        table: str,
+        rows: List[dict],
+        mode: str = "append",
+        key_columns: Optional[List[str]] = None,
+    ) -> WriteResult:
+        if mode not in WRITE_MODES:
+            raise ValueError(f"Unknown write mode {mode!r}. Must be one of {WRITE_MODES}.")
+        if not rows:
+            return WriteResult(ok=True, mode=mode, rows_written=0, message="No rows to write.")
+
+        eng = self._write_sa_engine()
+        schema = self._config.get("schema")
+        tbl = Table(table, MetaData(), autoload_with=eng, schema=schema)
+
+        if mode == "upsert":
+            if key_columns is None:
+                key_columns = [c.name for c in tbl.primary_key.columns]
+            if not key_columns:
+                raise ValueError(
+                    f"Table '{table}' has no primary key -- upsert requires explicit key_columns."
+                )
+
+        # One transaction for the whole batch: an error on any row (a
+        # constraint violation, a bad type, a missing column) rolls back
+        # everything written so far in this call, not just that row.
+        with eng.begin() as conn:
+            if mode == "replace":
+                conn.execute(tbl.delete())
+
+            if mode == "upsert":
+                stmt = self._upsert_statement(tbl, rows[0].keys(), key_columns)
+                conn.execute(stmt, rows)
+            else:
+                conn.execute(tbl.insert(), rows)
+
+        return WriteResult(ok=True, mode=mode, rows_written=len(rows))
+
+    def _upsert_statement(self, tbl: Table, all_columns, key_columns: List[str]):
+        """Dialect-specific INSERT .. ON CONFLICT/DUPLICATE KEY UPDATE,
+        updating every column that isn't part of the conflict key."""
+        insert_fn = _UPSERT_INSERT[self.kind]
+        stmt = insert_fn(tbl)
+        proposed = stmt.inserted if self.kind == "mysql" else stmt.excluded
+        update_cols = {c: getattr(proposed, c) for c in all_columns if c not in key_columns}
+
+        if self.kind == "mysql":
+            if not update_cols:
+                # Nothing besides the key to update -- update the key to
+                # itself so a conflict is still a no-op success rather than
+                # an ON DUPLICATE clause with no columns (a syntax error).
+                k = key_columns[0]
+                update_cols = {k: getattr(stmt.inserted, k)}
+            return stmt.on_duplicate_key_update(**update_cols)
+        if update_cols:
+            return stmt.on_conflict_do_update(index_elements=key_columns, set_=update_cols)
+        return stmt.on_conflict_do_nothing(index_elements=key_columns)

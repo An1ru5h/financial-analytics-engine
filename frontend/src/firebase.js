@@ -10,7 +10,11 @@ import {
   updateProfile,
   signInWithCustomToken
 } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
+import * as oidc from "./auth/oidc";
+
+// When the backend uses the firm's own sign-in (AUTH_PROVIDER=oidc), every
+// auth function below hands off to auth/oidc.js instead of Firebase.
+const usingOidc = async () => (await oidc.loadAuthConfig()).provider === "oidc";
 
 // Firebase configuration for gen-lang-client-0909859049
 export const firebaseConfig = {
@@ -29,9 +33,6 @@ export const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 
-// Initialize Firestore Database
-// Using the project's native Firestore instance
-export const db = getFirestore(app, "ai-studio-09b0fb7d-a078-42d1-848b-cf2c0872a816");
 
 // Friendly copy for the Firebase Auth error codes users are most likely to hit,
 // so the UI never has to show a raw "Firebase: Error (auth/xxx)." string.
@@ -64,6 +65,14 @@ function friendlyAuthError(error) {
  * Sign in with Google Popup
  */
 export const signInWithGoogle = async () => {
+  if (await usingOidc()) {
+    try {
+      await oidc.login();
+      return { user: null, error: null };
+    } catch (error) {
+      return { user: null, error: error.message };
+    }
+  }
   try {
     const result = await signInWithPopup(auth, googleProvider);
     return { user: result.user, error: null };
@@ -106,6 +115,10 @@ export const signUpWithEmail = async (email, password, displayName = "") => {
  * Sign out current user
  */
 export const logOut = async () => {
+  if (await usingOidc()) {
+    await oidc.logout();
+    return { success: true, error: null };
+  }
   try {
     await signOut(auth);
     return { success: true, error: null };
@@ -127,6 +140,7 @@ export const logOut = async () => {
  * token in the URL at all (the common case — most visits aren't via this flow).
  */
 export const completeCustomTokenSignIn = async () => {
+  if (await usingOidc()) return oidc.completeLogin();
   const hash = window.location.hash || "";
   const match = hash.match(/[#&]t=([^&]+)/);
   if (!match) return { attempted: false, success: false, error: null };
@@ -148,13 +162,20 @@ export const completeCustomTokenSignIn = async () => {
  * Auth state listener
  */
 export const onAuthUserChange = (callback) => {
-  return onAuthStateChanged(auth, callback);
+  let unsubscribe = () => {};
+  let cancelled = false;
+  usingOidc().then((isOidc) => {
+    if (cancelled) return;
+    unsubscribe = isOidc ? oidc.subscribe(callback) : onAuthStateChanged(auth, callback);
+  });
+  return () => { cancelled = true; unsubscribe(); };
 };
 
 /**
  * Current Firebase ID token, or null when signed out.
  */
 export const getIdToken = async () => {
+  if (await usingOidc()) return oidc.getToken();
   try {
     return auth.currentUser ? await auth.currentUser.getIdToken() : null;
   } catch (e) {

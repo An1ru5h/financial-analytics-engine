@@ -1,19 +1,22 @@
 import json
 import asyncio
 import logging
+import threading
+import time
+from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.db import models
-from app.db.session import get_db
+from app.db.session import SessionLocal, get_db
 from app.core.auth import get_current_user
-from app.core.client_scope import get_current_client_id
 from app.core.config import settings
 from app.core.rate_limit import check_rate_limit
+from app.engine.events import DONE, NULL, STARTED, EventSink
 from app.engine.orchestrator import Orchestrator
 from app.engine.resolver import get_dataset_context
 
@@ -39,31 +42,181 @@ class ChatRequest(BaseModel):
         return v
 
 
-def _persist(db: Session, user: models.User, client_id: int, req: ChatRequest, result: dict):
+def _persist(db: Session, user: models.User, req: ChatRequest, result: dict,
+             interrupted: bool = False):
+    """Record the turn.
+
+    The transcript is committed on its own, before the conversation metadata,
+    and the two are deliberately not in one transaction. Conversation.id is a
+    global primary key holding a client-supplied session_id that defaults to
+    "default", so two organisations using the same session id collide on
+    insert. That used to roll back the whole transaction and take the
+    transcript with it -- and because the failure is caught and logged rather
+    than raised, the user simply lost their history with no sign that anything
+    had gone wrong. The transcript is the part that matters, so it is no longer
+    hostage to the metadata row. (The collision itself wants a composite
+    (org_id, id) key, which is a migration.)
+    """
+    now = datetime.utcnow()
     try:
         db.add(
             models.ChatMessageRow(
-                org_id=user.org_id, client_id=client_id, user_id=user.id, session_id=req.session_id,
-                role="user", content=req.message,
+                org_id=user.org_id, user_id=user.id, session_id=req.session_id,
+                role="user", content=req.message, created_at=now,
             )
         )
         db.add(
             models.ChatMessageRow(
-                org_id=user.org_id, client_id=client_id, user_id=user.id, session_id=req.session_id,
-                role="assistant", content=result.get("text", ""),
+                org_id=user.org_id, user_id=user.id, session_id=req.session_id,
+                role="assistant", content=result.get("text", ""), created_at=now,
                 payload_json={
                     "data": result.get("data"),
                     "plan": result.get("plan"),
                     "pushdown_sql": result.get("pushdown_sql"),
                     "audit_metadata": result.get("audit_metadata"),
                     "dataset_id": req.dataset_id,
+                    # Only set when the answer was cut short, so history
+                    # never replays a truncated answer as a complete one.
+                    **({"interrupted": True} if interrupted else {}),
                 },
             )
         )
         db.commit()
     except Exception:
         db.rollback()
-        logger.exception("Failed to persist chat message for org_id=%s session_id=%s", user.org_id, req.session_id)
+        logger.exception("Failed to persist chat message for org_id=%s session_id=%s",
+                         user.org_id, req.session_id)
+        return
+
+    try:
+        conv = (
+            db.query(models.Conversation)
+            .filter(
+                models.Conversation.id == req.session_id,
+                models.Conversation.org_id == user.org_id,
+            )
+            .first()
+        )
+        if not conv:
+            title = req.message.strip().replace("\n", " ")[:60] or "New Analysis"
+            db.add(
+                models.Conversation(
+                    id=req.session_id,
+                    org_id=user.org_id,
+                    user_id=user.id,
+                    title=title,
+                    is_archived=False,
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+        else:
+            conv.updated_at = now
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception(
+            "Kept the transcript but could not record conversation metadata for "
+            "org_id=%s session_id=%s (is the session id already taken by another "
+            "organisation?)", user.org_id, req.session_id,
+        )
+
+
+def _route(
+    db: Session, user: models.User, req: ChatRequest, events: EventSink = NULL
+) -> tuple[dict, Optional[str]]:
+    """Answer the question, returning (result, dataset_label).
+
+    Priority (no dataset_id selected):
+      1. Journal entry draft — "draft a JE to accrue..." produces lines, posts nothing
+      2. Close period — catches exception/variance/bank-rec/approval questions
+      3. Consolidation — catches intercompany/translation/group-TB questions
+      4. Dataset engine (SQL + freeform + document RAG)
+
+    The specific answerers run first because each one owns a vocabulary the
+    dataset engine would otherwise try, and fail, to turn into SQL.
+    """
+    # Which answerer owns the question is a real fact, not a guess: each one
+    # returns a result or None, so `tried` records what was genuinely attempted
+    # and `answered_by` who actually claimed it.
+    events.stage("routing", STARTED)
+    tried = []
+    if req.dataset_id is None:
+        from app.engine.je_draft import try_answer as je_try_answer
+        tried.append("journal_entry")
+        try:
+            je = je_try_answer(db, user, req.message)
+        except Exception:
+            logger.exception("Journal entry draft failed for org_id=%s", user.org_id)
+            je = None
+        if je:
+            events.stage("routing", DONE,
+                         detail={"tried": tried, "answered_by": "journal_entry"})
+            return je, None
+
+        from app.close.ask import try_answer as close_try_answer
+        tried.append("close")
+        try:
+            close_ans = close_try_answer(db, user, req.message)
+        except Exception:
+            logger.exception("Close answer failed for org_id=%s", user.org_id)
+            close_ans = None
+        if close_ans:
+            events.stage("routing", DONE, detail={"tried": tried, "answered_by": "close"})
+            return close_ans, None
+
+        from app.consolidation.ask import try_answer
+        tried.append("consolidation")
+        try:
+            cons = try_answer(db, user, req.message)
+        except Exception:
+            logger.exception("Consolidation answer failed for org_id=%s", user.org_id)
+            cons = None
+        if cons:
+            events.stage("routing", DONE,
+                         detail={"tried": tried, "answered_by": "consolidation"})
+            return cons, None
+    tried.append("dataset_engine")
+    events.stage("routing", DONE, detail={"tried": tried, "answered_by": "dataset_engine"})
+
+    events.stage("resolving", STARTED)
+    try:
+        ctx = get_dataset_context(db, user.org_id, req.dataset_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    label = None if ctx is None else (
+        "Sample Data" if ctx.is_legacy_financial else ctx.dataset.display_name
+    )
+    events.stage(
+        "resolving", DONE,
+        detail={
+            "dataset": label,
+            "source": None if ctx is None else ctx.data_source.name,
+            "source_kind": None if ctx is None else ctx.data_source.kind,
+        },
+    )
+    try:
+        return (
+            Orchestrator(db, events=events).execute_and_explain(req.message, dataset_ctx=ctx),
+            label,
+        )
+    except Exception:
+        logger.exception("Chat orchestration failed for org_id=%s dataset_id=%s", user.org_id, req.dataset_id)
+        raise HTTPException(status_code=502, detail="Analysis failed — please try again in a moment.")
+
+
+def _answer(
+    db: Session, user: models.User, req: ChatRequest, events: EventSink = NULL
+) -> dict:
+    """Answer the question, packaging it as a document when one was asked for."""
+    from app.engine import report
+
+    wants_report = report.is_report_request(req.message)
+    result, dataset_label = _route(db, user, req, events)
+    if wants_report:
+        org = db.query(models.Organization).filter(models.Organization.id == user.org_id).first()
+        report.decorate(result, req.message, dataset_label, org.name if org else None)
+    return result
 
 
 @router.post("/message")
@@ -71,66 +224,222 @@ def send_message(
     req: ChatRequest,
     db: Session = Depends(get_db),
     user: models.User = Depends(get_current_user),
-    client_id: int = Depends(get_current_client_id),
 ):
     check_rate_limit(f"chat:{user.org_id}", settings.CHAT_RATE_LIMIT_PER_MINUTE)
-
-    try:
-        ctx = get_dataset_context(db, user.org_id, client_id, req.dataset_id)
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-
-    try:
-        result = Orchestrator(db).execute_and_explain(req.message, dataset_ctx=ctx)
-    except Exception:
-        logger.exception("Chat orchestration failed for org_id=%s dataset_id=%s", user.org_id, req.dataset_id)
-        raise HTTPException(status_code=502, detail="Analysis failed — please try again in a moment.")
-
-    _persist(db, user, client_id, req, result)
+    result = _answer(db, user, req)
+    _persist(db, user, req, result)
     return result
+
+
+# -- Streaming -------------------------------------------------------------
+#
+# The answer is produced by running the ordinary synchronous pipeline on a
+# worker thread and forwarding what it reports into an asyncio queue. The
+# pipeline stays synchronous deliberately: it interleaves blocking SQLAlchemy
+# with blocking `requests` connector calls -- profiling a dataset reads the
+# live source on every single question -- so making it async would move all of
+# that onto the event loop. Deployments run one uvicorn worker, because the
+# scheduler lives in-process, so that would stall every other request, health
+# checks included.
+#
+# Which is exactly what this endpoint used to do. The previous version was
+# `async def`, ran the whole pipeline inline on the event loop, and then faked
+# streaming by splitting the finished answer on spaces and sleeping 15ms
+# between words. Nothing streamed, and one request froze the worker. The
+# frontend never called it, which is the only reason it never showed.
+#
+# So the async side now does almost nothing: drain a queue, send a keep-alive
+# while the worker is busy, and notice when the reader goes away.
+
+_STREAM_SLOTS = threading.Semaphore(settings.CHAT_STREAM_MAX_CONCURRENT)
+
+
+class StreamCancelled(Exception):
+    """The reader has gone. Unwind the worker at the next safe point."""
+
+
+class _SseSink:
+    """Forwards the engine's events to an asyncio queue.
+
+    Every method here runs on the worker thread, so each hand-off goes through
+    `loop.call_soon_threadsafe`: an asyncio.Queue is not thread-safe.
+    """
+
+    wants_tokens = True
+
+    def __init__(self, loop, queue, cancelled):
+        self._loop = loop
+        self._queue = queue
+        self._cancelled = cancelled
+        # Kept so a cancelled turn can still be recorded as what it was -- a
+        # partial answer -- rather than vanishing from the conversation.
+        self.text_parts = []
+
+    def _put(self, event: dict) -> None:
+        # Cancellation is cooperative, and checked here because this is the one
+        # place every event passes through.
+        if self._cancelled.is_set():
+            raise StreamCancelled()
+        self._loop.call_soon_threadsafe(self._queue.put_nowait, event)
+
+    def stage(self, key, status, label=None, detail=None, ms=None) -> None:
+        event = {"type": "stage", "key": key, "status": status}
+        if label is not None:
+            event["label"] = label
+        if detail is not None:
+            event["detail"] = detail
+        if ms is not None:
+            event["ms"] = ms
+        self._put(event)
+
+    def token(self, text: str) -> None:
+        self.text_parts.append(text)
+        self._put({"type": "token", "content": text})
+
+    def payload(self, type: str, **fields) -> None:
+        self._put(dict(type=type, **fields))
+
+
+def _frame(seq: int, event: dict) -> str:
+    """One SSE frame. The id lets a client notice a gap.
+
+    There is deliberately no Last-Event-ID resume: nothing in this pipeline is
+    replayable, and offering resume would imply otherwise.
+    """
+    return "id: %d\ndata: %s\n\n" % (seq, json.dumps(event, default=str))
+
+
+async def _stream_answer(request: Request, req: ChatRequest, user_id: int):
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue = asyncio.Queue()
+    cancelled = threading.Event()
+    finished = object()
+
+    def work():
+        # A dedicated session, opened on this thread. The request-scoped
+        # session from Depends(get_db) must not be used here: a SQLAlchemy
+        # Session is not thread-safe, and this runs while the event loop is
+        # still holding the response open.
+        db = SessionLocal()
+        sink = _SseSink(loop, queue, cancelled)
+        result = None
+        interrupted = False
+        try:
+            user = db.get(models.User, user_id)
+            if user is None:
+                sink.payload("error", code="unknown_user", retryable=False,
+                             message="That sign-in is no longer valid. Please sign in again.")
+                return
+            result = _answer(db, user, req, events=sink)
+            sink.payload(
+                "done",
+                text=result.get("text", ""),
+                evidence=result.get("evidence"),
+                used_fallback_plan=result.get("used_fallback_plan", False),
+                # Repeated here so a client that ignored the earlier events
+                # still ends up with everything.
+                data=result.get("data"),
+                plan=result.get("plan"),
+                pushdown_sql=result.get("pushdown_sql"),
+                audit_metadata=result.get("audit_metadata"),
+            )
+        except StreamCancelled:
+            interrupted = True
+            partial = "".join(sink.text_parts)
+            if partial and result is None:
+                result = {"text": partial}
+        except HTTPException as e:
+            try:
+                sink.payload("error", code="request_failed", message=str(e.detail),
+                             retryable=e.status_code >= 500)
+            except StreamCancelled:
+                pass
+        except Exception:
+            logger.exception("Streamed chat failed for user_id=%s", user_id)
+            try:
+                sink.payload("error", code="analysis_failed", retryable=True,
+                             message="Analysis failed — please try again in a moment.")
+            except StreamCancelled:
+                pass
+        finally:
+            if result is not None:
+                u = db.get(models.User, user_id)
+                if u is not None:
+                    _persist(db, u, req, result, interrupted=interrupted)
+            db.close()
+            loop.call_soon_threadsafe(queue.put_nowait, finished)
+
+    loop.run_in_executor(None, work)
+    deadline = time.monotonic() + settings.CHAT_STREAM_BUDGET_SECONDS
+    seq = 0
+    try:
+        while True:
+            try:
+                event = await asyncio.wait_for(
+                    queue.get(), timeout=settings.CHAT_STREAM_PING_SECONDS
+                )
+            except asyncio.TimeoutError:
+                # Starlette only learns of a disconnect when it writes, and a
+                # long ledger read produces nothing to write, so the quiet
+                # moments are exactly when this has to be checked.
+                if await request.is_disconnected():
+                    break
+                if time.monotonic() > deadline:
+                    seq += 1
+                    yield _frame(seq, {
+                        "type": "error", "code": "timeout", "retryable": True,
+                        "message": "This question took too long and was stopped.",
+                    })
+                    seq += 1
+                    yield _frame(seq, {"type": "done", "text": ""})
+                    break
+                yield ": ping\n\n"
+                continue
+
+            if event is finished:
+                break
+            seq += 1
+            yield _frame(seq, event)
+    finally:
+        # The worker cannot be killed: a blocking connector call or an
+        # in-flight completion runs to the end regardless, and that model call
+        # is still billed. Setting this unwinds it at the next event boundary,
+        # which is the most that can honestly be promised.
+        cancelled.set()
+        _STREAM_SLOTS.release()
 
 
 @router.post("/stream")
 async def stream_message(
     req: ChatRequest,
+    request: Request,
     db: Session = Depends(get_db),
     user: models.User = Depends(get_current_user),
-    client_id: int = Depends(get_current_client_id),
 ):
+    if not settings.CHAT_STREAMING_ENABLED:
+        raise HTTPException(status_code=503,
+                            detail="Streaming is turned off in this deployment.")
+
+    # Checked before the response starts, so a breach is a real 429 the client
+    # can tell apart from a 200 that happens to carry an error frame.
     check_rate_limit(f"chat:{user.org_id}", settings.CHAT_RATE_LIMIT_PER_MINUTE)
 
-    try:
-        ctx = get_dataset_context(db, user.org_id, client_id, req.dataset_id)
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+    if not _STREAM_SLOTS.acquire(blocking=False):
+        raise HTTPException(
+            status_code=503,
+            detail="Too many answers are being written at once. Please try again in a moment.",
+        )
 
-    try:
-        result = Orchestrator(db).execute_and_explain(req.message, dataset_ctx=ctx)
-    except Exception:
-        logger.exception("Chat orchestration failed for org_id=%s dataset_id=%s", user.org_id, req.dataset_id)
-        raise HTTPException(status_code=502, detail="Analysis failed — please try again in a moment.")
-
-    _persist(db, user, client_id, req, result)
-
-    async def event_generator():
-        text = result.get("text", "")
-        words = text.split(" ")
-        for i, word in enumerate(words):
-            chunk = word + (" " if i < len(words) - 1 else "")
-            yield f"data: {json.dumps({'type': 'token', 'content': chunk})}\n\n"
-            await asyncio.sleep(0.015)
-        yield "data: " + json.dumps(
-            {
-                "type": "done",
-                "data": result.get("data"),
-                "plan": result.get("plan"),
-                "pushdown_sql": result.get("pushdown_sql"),
-                "audit_metadata": result.get("audit_metadata"),
-                "evidence": result.get("evidence"),
-            }
-        ) + "\n\n"
-
-    return StreamingResponse(event_generator(), media_type="text/event-stream")
+    # Only plain values cross into the worker thread, never ORM instances.
+    return StreamingResponse(
+        _stream_answer(request, req, user.id),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
 
 
 @router.get("/history")
@@ -139,11 +448,8 @@ def get_history(
     limit: int = 100,
     db: Session = Depends(get_db),
     user: models.User = Depends(get_current_user),
-    client_id: int = Depends(get_current_client_id),
 ):
-    q = db.query(models.ChatMessageRow).filter(
-        models.ChatMessageRow.org_id == user.org_id, models.ChatMessageRow.client_id == client_id
-    )
+    q = db.query(models.ChatMessageRow).filter(models.ChatMessageRow.org_id == user.org_id)
     if session_id:
         q = q.filter(models.ChatMessageRow.session_id == session_id)
     rows = q.order_by(models.ChatMessageRow.id.desc()).limit(min(limit, 500)).all()
@@ -159,3 +465,157 @@ def get_history(
         }
         for r in rows
     ]
+
+
+class CreateConversationRequest(BaseModel):
+    id: str = Field(..., min_length=1, max_length=128)
+    title: Optional[str] = Field(default="New Analysis", max_length=200)
+
+
+class UpdateConversationRequest(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=200)
+    is_archived: Optional[bool] = None
+
+
+@router.get("/conversations")
+def list_conversations(
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+):
+    convs = (
+        db.query(models.Conversation)
+        .filter(models.Conversation.org_id == user.org_id)
+        .order_by(models.Conversation.updated_at.desc())
+        .all()
+    )
+    return [
+        {
+            "id": c.id,
+            "title": c.title,
+            "is_archived": c.is_archived,
+            "created_at": c.created_at.isoformat() if c.created_at else None,
+            "updated_at": c.updated_at.isoformat() if c.updated_at else None,
+        }
+        for c in convs
+    ]
+
+
+@router.post("/conversations")
+def create_conversation(
+    req: CreateConversationRequest,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+):
+    now = datetime.utcnow()
+    conv = (
+        db.query(models.Conversation)
+        .filter(
+            models.Conversation.id == req.id,
+            models.Conversation.org_id == user.org_id,
+        )
+        .first()
+    )
+    if not conv:
+        conv = models.Conversation(
+            id=req.id,
+            org_id=user.org_id,
+            user_id=user.id,
+            title=(req.title or "New Analysis").strip(),
+            is_archived=False,
+            created_at=now,
+            updated_at=now,
+        )
+        db.add(conv)
+        db.commit()
+        db.refresh(conv)
+    return {
+        "id": conv.id,
+        "title": conv.title,
+        "is_archived": conv.is_archived,
+        "created_at": conv.created_at.isoformat() if conv.created_at else None,
+        "updated_at": conv.updated_at.isoformat() if conv.updated_at else None,
+    }
+
+
+@router.patch("/conversations/{session_id}")
+def update_conversation(
+    session_id: str,
+    req: UpdateConversationRequest,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+):
+    conv = (
+        db.query(models.Conversation)
+        .filter(
+            models.Conversation.id == session_id,
+            models.Conversation.org_id == user.org_id,
+        )
+        .first()
+    )
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+    if req.title is not None:
+        title = req.title.strip()
+        if not title:
+            raise HTTPException(status_code=400, detail="Title cannot be blank")
+        conv.title = title
+
+    if req.is_archived is not None:
+        conv.is_archived = req.is_archived
+
+    conv.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(conv)
+    return {
+        "id": conv.id,
+        "title": conv.title,
+        "is_archived": conv.is_archived,
+        "created_at": conv.created_at.isoformat() if conv.created_at else None,
+        "updated_at": conv.updated_at.isoformat() if conv.updated_at else None,
+    }
+
+
+@router.delete("/conversations")
+def delete_all_conversations(
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+):
+    # Every message in the org goes too, including legacy rows that predate the
+    # conversations table — otherwise the frontend would rebuild chats from them.
+    messages_deleted = db.query(models.ChatMessageRow).filter(
+        models.ChatMessageRow.org_id == user.org_id,
+    ).delete(synchronize_session=False)
+
+    conversations_deleted = db.query(models.Conversation).filter(
+        models.Conversation.org_id == user.org_id,
+    ).delete(synchronize_session=False)
+
+    db.commit()
+    return {
+        "status": "deleted",
+        "conversations": conversations_deleted,
+        "messages": messages_deleted,
+    }
+
+
+@router.delete("/conversations/{session_id}")
+def delete_conversation(
+    session_id: str,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+):
+    # Delete associated chat messages
+    db.query(models.ChatMessageRow).filter(
+        models.ChatMessageRow.session_id == session_id,
+        models.ChatMessageRow.org_id == user.org_id,
+    ).delete(synchronize_session=False)
+
+    # Delete conversation row
+    db.query(models.Conversation).filter(
+        models.Conversation.id == session_id,
+        models.Conversation.org_id == user.org_id,
+    ).delete(synchronize_session=False)
+
+    db.commit()
+    return {"status": "deleted", "id": session_id}

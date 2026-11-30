@@ -101,6 +101,13 @@ def _generate_code() -> str:
     return f"{secrets.randbelow(10 ** CODE_LENGTH):0{CODE_LENGTH}d}"
 
 
+@router.get("/config")
+def auth_config():
+    """Which sign-in the app should show. Public: it holds nothing secret."""
+    from app.core import oidc
+    return oidc.public_config()
+
+
 @router.post("/otp/request")
 def request_otp(payload: OtpRequest, db: Session = Depends(get_db)):
     email = _normalise(payload.email)

@@ -37,6 +37,18 @@ from app.db import models  # noqa: E402
 from app.db.session import SessionLocal  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _no_real_ai_in_consolidation(monkeypatch):
+    """Consolidation's AI calls (mapping suggestions, Ask answers) never reach a
+    real model in tests; a test that wants one installs a fake."""
+    from app.consolidation import ask, mapping
+
+    def _off(*_a, **_k):
+        raise RuntimeError("AI model disabled in tests")
+    monkeypatch.setattr(mapping, "default_ai", lambda: None)
+    monkeypatch.setattr(ask, "default_llm_call", _off)
+
+
 @pytest.fixture
 def db_session():
     db = SessionLocal()
@@ -70,19 +82,6 @@ def make_org_owner(db_session):
         db_session.commit()
         db_session.refresh(user)
         return user
-
-    return _factory
-
-
-@pytest.fixture
-def make_client_row(db_session):
-    """Factory: creates a Client row under the given org."""
-    def _factory(org_id, name="Test Client"):
-        c = models.Client(org_id=org_id, name=name)
-        db_session.add(c)
-        db_session.commit()
-        db_session.refresh(c)
-        return c
 
     return _factory
 

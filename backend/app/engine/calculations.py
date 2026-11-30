@@ -31,6 +31,12 @@ class FinancialAnalysisPlan(BaseModel):
 # engine, rather than letting an unrecognized metric/field/value silently
 # fall through to "total of everything" and get narrated as if meaningful.
 VALID_METRICS = {"revenue", "expenses", "budget", "margin", "spend"}
+# Analyses that are inherently "actuals vs budget", so they don't need the
+# question to name a metric.
+BUDGET_COMPARISON_ANALYSES = {
+    "variance", "driver_analysis", "waterfall", "bridge",
+    "completeness", "anomalies", "risk_audit", "audit",
+}
 FILTERABLE_FIELDS = {"department", "category", "region", "vendor", "account"}
 
 
@@ -55,6 +61,22 @@ class FinanceEngine:
                 values.update(v for (v,) in self.db.query(col).distinct().all() if v is not None)
         self._distinct_cache[field] = values
         return values
+
+    def normalize(self, plan: FinancialAnalysisPlan) -> FinancialAnalysisPlan:
+        """Fill in what a budget-vs-actual question implies but never states.
+
+        "Waterfall from Budget to Actuals by department" names no metric, so the
+        planner (correctly) leaves it null -- and a model that does pick one
+        often picks "budget", which would compare budget against itself. Both
+        mean the same thing to the person asking: actual spend against budget.
+        Revenue must be asked for by name, otherwise this defaults to expenses.
+        """
+        if (plan.analysis or "").lower() in BUDGET_COMPARISON_ANALYSES:
+            if (plan.metric or "").lower() in ("", "budget"):
+                plan.metric = "expenses"
+            if not plan.comparison or plan.comparison == "none":
+                plan.comparison = "budget"
+        return plan
 
     def validate(self, plan: FinancialAnalysisPlan) -> None:
         """Raise PlanValidationError when the plan can't be meaningfully

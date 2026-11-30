@@ -8,6 +8,11 @@ import polars as pl
 # Normalised semantic-friendly type buckets used across the platform.
 STRING, NUMBER, DATE, BOOLEAN = "string", "number", "date", "boolean"
 
+# append: plain INSERT of every row.
+# upsert: INSERT, updating in place on a conflicting key (see key_columns).
+# replace: delete all existing rows, then INSERT -- a full overwrite.
+WRITE_MODES = ("append", "upsert", "replace")
+
 
 def normalize_type(raw_type: str) -> str:
     t = (raw_type or "").lower()
@@ -58,6 +63,22 @@ class ConnectionResult:
         }
 
 
+@dataclass
+class WriteResult:
+    ok: bool
+    mode: str
+    rows_written: int
+    message: str = ""
+
+    def as_dict(self) -> dict:
+        return {
+            "success": self.ok,
+            "mode": self.mode,
+            "rows_written": self.rows_written,
+            "message": self.message,
+        }
+
+
 class SourceConnector(ABC):
     """A live handle to one customer data source.
 
@@ -91,6 +112,25 @@ class SourceConnector(ABC):
     def read_table(
         self, table: str, columns: Optional[List[str]] = None, limit: Optional[int] = None
     ) -> pl.DataFrame: ...
+
+    def supports_write(self) -> bool:
+        return False
+
+    def write_rows(
+        self,
+        table: str,
+        rows: List[dict],
+        mode: str = "append",
+        key_columns: Optional[List[str]] = None,
+    ) -> WriteResult:
+        """Write `rows` into `table`. See WRITE_MODES for `mode`; `key_columns`
+        is the unique/primary-key column set `upsert` conflicts on (ignored by
+        append/replace). Must run as a single transaction: any row failing
+        rolls back the whole batch, not just that row.
+
+        Not every connector supports this (e.g. the shared built-in sample
+        source never should); check supports_write() first."""
+        raise NotImplementedError(f"{type(self).__name__} does not support writes.")
 
     def dialect(self) -> str:
         eng = self.sa_engine()

@@ -1,4 +1,21 @@
+# Nothing secret or local may end up in the image. Secrets reach a running
+# container as mounted files or environment settings, never baked in.
+.env
+.env.*
+!.env.example
+*.env
+render.env
+firebase-service-account*.json
+*.pem
+*.key
+*.db
+*.sqlite
+*.sqlite3
+.vercel/
+
+# Local tooling and build leftovers
 venv/
+.venv/
 __pycache__/
 *.pyc
 *.pyo
@@ -8,5 +25,9 @@ __pycache__/
 htmlcov/
 .git/
 .gitignore
-.env
 .DS_Store
+
+# Not needed at runtime
+tests/
+check_signin_setup.py
+Dockerfile

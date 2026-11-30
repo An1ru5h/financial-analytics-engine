@@ -3,11 +3,11 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db, engine as app_engine
 from app.db import models
 from app.core.auth import get_current_user
-from app.core.client_scope import get_current_client_id
 from app.ingestion.loader import load_tabular, physical_table_name
 from app.api.datasets import _default_role
 from app.core.config import settings
 from typing import Optional
+import uuid
 
 router = APIRouter(prefix="/api/ingestion", tags=["ingestion"])
 
@@ -39,34 +39,40 @@ async def upload_dataset(
     name: Optional[str] = Form(None),
     db: Session = Depends(get_db),
     user: models.User = Depends(get_current_user),
-    client_id: int = Depends(get_current_client_id),
 ):
     """Load a CSV/XLSX file into a new queryable dataset (a 'file' source)."""
-    display = (name or file.filename.rsplit(".", 1)[0]).strip()
-    # Physical table namespacing stays org-scoped (not per-client): a
-    # client-name collision within an org just creates a second physical
-    # table, which is harmless, and isn't worth changing loader.py's
-    # signature for.
-    physical = physical_table_name(user.org_id, display)
     content = await _read_upload_capped(file)
     try:
-        columns, n_rows = load_tabular(app_engine, content, file.filename, physical)
+        ds, columns, n_rows = register_upload(db, user, content, file.filename, name)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    return {"dataset_id": ds.id, "rows_loaded": n_rows, "columns": columns}
+
+
+def register_upload(db: Session, user: models.User, content: bytes, filename: str,
+                    name: Optional[str] = None):
+    """Load file bytes into an org-scoped table and register it as a Dataset.
+
+    Returns (dataset, columns, row_count). Raises ValueError for unreadable files.
+    """
+    display = (name or filename.rsplit(".", 1)[0]).strip()
+    # A unique suffix per upload: next month's "GL detail.xlsx" must not
+    # replace this month's table, which earlier datasets and recipe runs
+    # still point at.
+    physical = f"{physical_table_name(user.org_id, display)[:54]}_{uuid.uuid4().hex[:8]}"
+    columns, n_rows = load_tabular(app_engine, content, filename, physical)
 
     src = models.DataSource(
         org_id=user.org_id,
-        client_id=client_id,
         name=f"{display} (file)",
         kind="file",
-        config_json={"physical_name": physical, "original_filename": file.filename},
+        config_json={"physical_name": physical, "original_filename": filename},
         status="connected",
     )
     db.add(src)
     db.flush()
     ds = models.Dataset(
         org_id=user.org_id,
-        client_id=client_id,
         data_source_id=src.id,
         physical_name=physical,
         display_name=display or physical,
@@ -86,7 +92,7 @@ async def upload_dataset(
             )
         )
     db.commit()
-    return {"dataset_id": ds.id, "rows_loaded": n_rows, "columns": columns}
+    return ds, columns, n_rows
 
 # NOTE: this router used to also expose POST /upload (raw CSV -> the global,
 # org-unscoped `transactions`/`budgets` tables) and POST /seed (wipe + reseed

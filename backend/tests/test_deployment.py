@@ -1,0 +1,263 @@
+"""Running Sidwell in a customer's own environment (docs/deployment/):
+settings checks, secrets from files, the outbound allowlist, the AI gateway,
+health probes and request ids."""
+import json
+import logging
+from unittest.mock import patch
+
+import pytest
+
+from app.core import config, egress, llm, logs
+from app.core.config import Settings, check_settings, secret
+
+
+def _settings(**overrides) -> Settings:
+    s = Settings()
+    for k, v in overrides.items():
+        setattr(s, k, v)
+    return s
+
+
+PRIVATE_OK = dict(
+    DEPLOYMENT_MODE="private", ENVIRONMENT="production", AUTH_OPTIONAL=False,
+    APP_DATABASE_URL="postgresql://sidwell@db.internal/sidwell", APP_SECRET_KEY="k" * 44,
+    LLM_PROVIDER="openai_compatible", LLM_BASE_URL="http://llm.internal:8000/v1",
+    SEED_SAMPLE_DATA=False, EGRESS_ALLOWLIST=[],
+    AUTH_PROVIDER="oidc", OIDC_ISSUER="https://login.firm.internal/realms/sidwell", OIDC_CLIENT_ID="sidwell",
+)
+
+
+@pytest.fixture
+def private(monkeypatch):
+    """Put the running app's settings in private mode for one test."""
+    for k, v in PRIVATE_OK.items():
+        monkeypatch.setattr(config.settings, k, v)
+    return config.settings
+
+
+# --- settings ----------------------------------------------------------------------
+
+def test_secret_reads_a_mounted_file(tmp_path, monkeypatch):
+    f = tmp_path / "key"
+    f.write_text("s3cret\n")
+    monkeypatch.setenv("SOME_KEY_FILE", str(f))
+    monkeypatch.setenv("SOME_KEY", "from-env")
+    assert secret("SOME_KEY") == "s3cret"  # the file wins, trailing newline stripped
+    monkeypatch.delenv("SOME_KEY_FILE")
+    assert secret("SOME_KEY") == "from-env"
+
+
+def test_a_good_private_install_passes():
+    assert check_settings(_settings(**PRIVATE_OK)) == []
+
+
+@pytest.mark.parametrize("override, expect", [
+    ({"AUTH_OPTIONAL": True}, "AUTH_OPTIONAL must be false"),
+    ({"APP_DATABASE_URL": "sqlite:///./sidwell.db"}, "use PostgreSQL"),
+    ({"APP_SECRET_KEY": ""}, "APP_SECRET_KEY is not set"),
+    ({"LLM_PROVIDER": "openrouter"}, "public service"),
+    ({"LLM_BASE_URL": "https://api.some-ai.com/v1"}, "isn't in EGRESS_ALLOWLIST"),
+    ({"SEED_SAMPLE_DATA": True}, "without demo data"),
+    ({"LLM_PROVIDER": "gpt"}, "LLM_PROVIDER must be one of"),
+])
+def test_unsafe_private_settings_are_named(override, expect):
+    problems = check_settings(_settings(**{**PRIVATE_OK, **override}))
+    assert any(expect in p for p in problems), problems
+
+
+def test_an_allowlisted_ai_endpoint_is_fine():
+    s = _settings(**{**PRIVATE_OK, "LLM_BASE_URL": "https://ai.firm.com/v1", "EGRESS_ALLOWLIST": ["ai.firm.com"]})
+    assert check_settings(s) == []
+
+
+def test_local_development_is_not_held_to_production_rules():
+    s = _settings(DEPLOYMENT_MODE="cloud", ENVIRONMENT="development", AUTH_OPTIONAL=True,
+                  APP_DATABASE_URL="sqlite:///./x.db", APP_SECRET_KEY="", LLM_PROVIDER="openrouter")
+    assert check_settings(s) == []
+
+
+# --- outbound allowlist --------------------------------------------------------------
+
+def test_cloud_mode_allows_any_host():
+    assert egress.check("https://openrouter.ai/api/v1", "AI") == "https://openrouter.ai/api/v1"
+
+
+def test_private_mode_blocks_hosts_not_allowed(private, monkeypatch, caplog):
+    monkeypatch.setattr(private, "EGRESS_ALLOWLIST", ["quickbooks.api.intuit.com", ".firm.com"])
+    for ok in ("https://quickbooks.api.intuit.com/v3", "https://ai.firm.com", "https://firm.com",
+               "http://llm:8000", "http://10.2.3.4/x", "https://erp.corp/api", "http://warehouse.svc.cluster.local"):
+        assert egress.check(ok, "test") == ok
+    with caplog.at_level(logging.ERROR, logger="sidwell.egress"):
+        with pytest.raises(egress.EgressBlocked, match="api.resend.com"):
+            egress.check("https://api.resend.com/emails", "sign-in code email")
+    assert "Blocked outbound call to api.resend.com" in caplog.text
+    with pytest.raises(egress.EgressBlocked):
+        egress.check("https://evilfirm.com", "test")  # ".firm.com" doesn't match a lookalike
+
+
+def test_quickbooks_calls_are_checked_before_they_leave(private):
+    from app.connectors import quickbooks_connector as qbo
+
+    with patch("app.connectors.quickbooks_connector.requests.post") as post:
+        with pytest.raises(egress.EgressBlocked):
+            qbo.exchange_code_for_tokens("code", "https://x/callback")
+        post.assert_not_called()
+
+
+def test_database_sources_outside_the_network_are_blocked(private):
+    from app.connectors.sqlalchemy_connector import build_url
+
+    assert build_url("postgres", {"host": "erp-db.internal", "database": "gl"}, "pw").startswith("postgresql")
+    with pytest.raises(egress.EgressBlocked):
+        build_url("postgres", {"host": "db.someone-else.com", "database": "gl"}, "pw")
+
+
+# --- AI gateway -----------------------------------------------------------------------
+
+def test_disabled_ai_raises_a_clear_error(monkeypatch):
+    monkeypatch.setattr(config.settings, "LLM_PROVIDER", "disabled")
+    client = llm.build_client()
+    with pytest.raises(llm.LLMUnavailable, match="turned off"):
+        client.chat.completions.create(model="x", messages=[])
+    assert llm.is_configured() is False
+
+
+def test_close_explanations_fall_back_to_code_when_ai_is_off(monkeypatch):
+    from app.close import explain as X
+
+    monkeypatch.setattr(config.settings, "LLM_PROVIDER", "disabled")
+    monkeypatch.setattr(llm, "client", llm.build_client())
+    line = {"account_id": "2", "account_name": "Advertising", "section": "Expenses", "actual": 1800.0,
+            "budget": 400.0, "prior": 400.0, "variance": 1400.0, "variance_pct": 3.5}
+    gl = [{"account_id": "2", "account_name": "Advertising", "txn_date": "2026-10-10", "txn_type": "Expense",
+           "txn_id": "102", "doc_number": None, "counterparty": "AdCo", "memo": None, "split_account": None,
+           "amount": 1800.0, "currency": "USD"}]
+    out = X.ai_explanation(X.driver_facts(line, gl, []))
+    assert out["explained_by"] == "code" and "AdCo" in out["explanation"]
+    assert "turned off" in out["rejected_reason"] or "unavailable" in out["rejected_reason"].lower()
+
+
+def test_customer_hosted_and_azure_models(monkeypatch):
+    monkeypatch.setattr(config.settings, "LLM_PROVIDER", "openai_compatible")
+    monkeypatch.setattr(config.settings, "LLM_BASE_URL", "http://llm.internal:8000/v1")
+    assert str(llm.build_client().base_url).startswith("http://llm.internal:8000/v1")
+    monkeypatch.setattr(config.settings, "LLM_PROVIDER", "azure_openai")
+    monkeypatch.setattr(config.settings, "LLM_BASE_URL", "https://firm-ai.openai.azure.com")
+    assert "firm-ai.openai.azure.com" in str(llm.build_client().base_url)
+
+
+def test_an_ai_endpoint_outside_the_allowlist_turns_ai_off(private, monkeypatch):
+    monkeypatch.setattr(private, "LLM_BASE_URL", "https://api.some-ai.com/v1")
+    with pytest.raises(llm.LLMUnavailable, match="api.some-ai.com"):
+        llm.build_client().chat.completions.create(model="x", messages=[])
+
+
+# --- health probes and logs -----------------------------------------------------------
+
+def test_health_probes(authed_client, make_org_owner, monkeypatch):
+    api = authed_client(make_org_owner())
+    assert api.get("/api/health/live").json() == {"status": "ok"}
+    r = api.get("/api/health/ready")
+    assert r.status_code == 200 and r.json()["database"] == "healthy"
+
+    # In production the schema must be migrated to this code's version. The
+    # test database is built with create_all(), so it isn't.
+    monkeypatch.setattr(config.settings, "ENVIRONMENT", "production")
+    r = api.get("/api/health/ready")
+    assert r.status_code == 503 and r.json()["migrations"]["at_head"] is False
+
+    health = api.get("/api/health").json()
+    assert set(health["llm"]) >= {"provider", "configured"} and "key" not in json.dumps(health["llm"]).lower()
+
+
+def test_request_ids_are_echoed_and_logged(authed_client, make_org_owner):
+    api = authed_client(make_org_owner())
+    assert api.get("/api/health/live", headers={"X-Request-ID": "lb-123"}).headers["X-Request-ID"] == "lb-123"
+    generated = api.get("/api/health/live", headers={"X-Request-ID": "bad id with spaces"}).headers["X-Request-ID"]
+    assert generated != "bad id with spaces" and len(generated) == 32
+
+    token = logs.request_id.set("req-9")
+    try:
+        record = logging.makeLogRecord({"name": "sidwell.test", "levelname": "INFO", "msg": "closed %s",
+                                        "args": ("2026-10",), "period_id": 4})
+        logs._RequestIdFilter().filter(record)
+        line = json.loads(logs.JsonFormatter().format(record))
+    finally:
+        logs.request_id.reset(token)
+    assert line["message"] == "closed 2026-10" and line["request_id"] == "req-9" and line["period_id"] == 4
+
+
+# --- in-region AI gateway ----------------------------------------------------------------
+
+def test_bedrock_runs_in_the_configured_region(monkeypatch):
+    monkeypatch.setattr(config.settings, "LLM_PROVIDER", "bedrock")
+    monkeypatch.setattr(config.settings, "LLM_REGION", "ap-southeast-2")
+    monkeypatch.setattr(config.settings, "LLM_BASE_URL", "")
+    monkeypatch.setattr(config.settings, "LLM_API_KEY", "bedrock-api-key")
+    assert str(llm.build_client().base_url).startswith("https://bedrock-runtime.ap-southeast-2.amazonaws.com/openai/v1")
+    assert llm.is_configured() and llm.describe()["region"] == "ap-southeast-2"
+    assert any("needs LLM_REGION" in p for p in check_settings(_settings(LLM_PROVIDER="bedrock", LLM_REGION="")))
+
+
+def test_the_model_must_run_where_the_data_lives():
+    base = {**PRIVATE_OK, "DATA_REGIONS": ["australiaeast", "ap-southeast-2"]}
+    assert any("must say where the AI model runs" in p for p in check_settings(_settings(**base, LLM_REGION="")))
+    assert any("outside DATA_REGIONS" in p for p in check_settings(_settings(**base, LLM_REGION="us-east-1")))
+    assert check_settings(_settings(**base, LLM_REGION="australiaeast")) == []
+    bedrock = {**base, "LLM_PROVIDER": "bedrock", "LLM_BASE_URL": "", "LLM_REGION": "ap-southeast-2"}
+    assert any("bedrock-runtime.ap-southeast-2.amazonaws.com isn't in EGRESS_ALLOWLIST" in p
+               for p in check_settings(_settings(**bedrock)))
+    ok = {**bedrock, "EGRESS_ALLOWLIST": ["bedrock-runtime.ap-southeast-2.amazonaws.com"]}
+    assert check_settings(_settings(**ok)) == []
+    assert check_settings(_settings(**{**base, "LLM_PROVIDER": "disabled", "LLM_REGION": ""})) == []
+
+
+# --- the database URL: driver, not luck --------------------------------------
+# A bare postgresql:// URL leaves the DBAPI to SQLAlchemy's default, and that
+# default changed in SQLAlchemy 2.1 from psycopg2 to psycopg (v3). We ship
+# psycopg2-binary, so an unbounded install resolved to 2.1 on Render and the
+# service died inside `alembic upgrade head`:
+#   ModuleNotFoundError: No module named 'psycopg'
+# These tests pin the rule that replaced that coincidence.
+
+def test_a_bare_postgresql_url_names_psycopg2():
+    assert config._db_url("postgresql://u:p@h/db") == "postgresql+psycopg2://u:p@h/db"
+
+
+def test_a_render_style_postgres_url_is_normalised_and_gets_the_driver():
+    # Render, Heroku and Supabase hand out postgres://, which SQLAlchemy has
+    # not accepted since 1.4.
+    assert config._db_url("postgres://u:p@h/db") == "postgresql+psycopg2://u:p@h/db"
+
+
+def test_a_url_that_already_names_a_driver_is_left_alone():
+    for url in ("postgresql+psycopg2://u:p@h/db", "postgresql+asyncpg://u:p@h/db",
+                "mysql+pymysql://u:p@h/db"):
+        assert config._db_url(url) == url
+
+
+def test_sqlite_is_untouched():
+    # check_settings keys off the sqlite prefix, so this must not drift.
+    assert config._db_url("sqlite:///./sidwell.db") == "sqlite:///./sidwell.db"
+    assert check_settings(_settings(
+        ENVIRONMENT="production", AUTH_OPTIONAL=False, APP_SECRET_KEY="k" * 44,
+        APP_DATABASE_URL=config._db_url("sqlite:///./sidwell.db"),
+    )) == ["APP_DATABASE_URL points at SQLite; use PostgreSQL."]
+
+
+def test_the_engine_and_alembic_agree_on_the_driver():
+    # alembic/env.py sets sqlalchemy.url from settings.APP_DATABASE_URL, and
+    # session.py builds the engine from the same value. If only one of them
+    # were normalised, migrations and the app would use different DBAPIs.
+    from app.db import session
+    assert session._normalize("postgres://u:p@h/db") == config._db_url("postgres://u:p@h/db")
+
+
+def test_the_query_string_survives_normalisation():
+    # Neon's string carries sslmode and channel_binding; losing them would
+    # turn a TLS-required connection into a plaintext attempt.
+    url = "postgres://u:p@ep-x.aws.neon.tech/neondb?sslmode=require&channel_binding=require"
+    assert config._db_url(url) == (
+        "postgresql+psycopg2://u:p@ep-x.aws.neon.tech/neondb"
+        "?sslmode=require&channel_binding=require"
+    )

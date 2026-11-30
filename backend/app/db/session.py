@@ -1,6 +1,6 @@
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from app.core.config import settings
+from app.core.config import settings, _db_url
 from app.db.base import Base  # re-exported for backwards compatibility
 
 import os
@@ -8,10 +8,12 @@ import shutil
 
 
 def _normalize(url: str) -> str:
-    # Normalize 'postgres://' URLs (e.g. from Render/Heroku/Supabase) to 'postgresql://'
-    if url.startswith("postgres://"):
-        return url.replace("postgres://", "postgresql://", 1)
-    return url
+    # One rule, defined once: see app/core/config.py::_db_url. It fixes
+    # 'postgres://' and, just as importantly, names psycopg2 explicitly
+    # instead of trusting SQLAlchemy's default DBAPI, which changed in 2.1.
+    # settings.APP_DATABASE_URL is already normalised; this covers any other
+    # URL handed to build_engine.
+    return _db_url(url)
 
 
 def build_engine(db_url: str):

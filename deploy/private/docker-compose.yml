@@ -1,0 +1,90 @@
+# Sidwell in a customer's environment: a pilot layout on one host.
+# See docs/deployment/private-deployment.md for what each part does.
+#
+#   cp sidwell.env.example sidwell.env       # then fill it in
+#   mkdir -p secrets && <write the three secret files below>
+#   docker compose up -d
+#
+# Replace the bundled Postgres with the firm's own by changing
+# secrets/database_url and removing the `db` service.
+
+name: sidwell
+
+x-sidwell: &sidwell
+  image: ${SIDWELL_IMAGE:-sidwell-api:latest}
+  build:
+    context: ../../backend
+  env_file: sidwell.env
+  environment:
+    APP_DATABASE_URL_FILE: /run/secrets/database_url
+    APP_SECRET_KEY_FILE: /run/secrets/app_secret_key
+    LLM_API_KEY_FILE: /run/secrets/llm_api_key
+    RUN_MIGRATIONS_ON_START: "false"
+  secrets: [database_url, app_secret_key, llm_api_key]
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  restart: unless-stopped
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: sidwell
+      POSTGRES_USER: sidwell
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sidwell -d sidwell"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # Brings the schema up to this version, then exits. Runs before the API starts.
+  migrate:
+    <<: *sidwell
+    command: ["migrate"]
+    restart: "no"
+    depends_on:
+      db: { condition: service_healthy }
+
+  api:
+    <<: *sidwell
+    environment:
+      APP_DATABASE_URL_FILE: /run/secrets/database_url
+      APP_SECRET_KEY_FILE: /run/secrets/app_secret_key
+      LLM_API_KEY_FILE: /run/secrets/llm_api_key
+      RUN_MIGRATIONS_ON_START: "false"
+      SCHEDULER_ENABLED: "false"
+      # This install has a dedicated always-on worker, so 5- and 15-minute
+      # syncs are real here and may be offered. Set on the API because it is
+      # what validates the schedule request and reports the capability to the
+      # UI; the worker below runs the pulls.
+      SUB_HOURLY_SYNC_ENABLED: "true"
+    ports: ["127.0.0.1:8080:8080"]  # put the firm's TLS ingress in front; never expose plain HTTP
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # Exactly one: runs scheduled data pulls.
+  worker:
+    <<: *sidwell
+    environment:
+      APP_DATABASE_URL_FILE: /run/secrets/database_url
+      APP_SECRET_KEY_FILE: /run/secrets/app_secret_key
+      LLM_API_KEY_FILE: /run/secrets/llm_api_key
+      RUN_MIGRATIONS_ON_START: "false"
+      SCHEDULER_ENABLED: "true"
+      SUB_HOURLY_SYNC_ENABLED: "true"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+secrets:
+  database_url:   { file: ./secrets/database_url }    # postgresql://sidwell:<password>@db:5432/sidwell
+  db_password:    { file: ./secrets/db_password }     # the same password, for the bundled Postgres
+  app_secret_key: { file: ./secrets/app_secret_key }  # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+  llm_api_key:    { file: ./secrets/llm_api_key }     # empty file if the model needs no key
+
+volumes:
+  pgdata:

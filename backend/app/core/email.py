@@ -12,6 +12,8 @@ import logging
 
 import requests
 
+from app.core import egress
+
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -43,7 +45,7 @@ def send_email(to: str, subject: str, text: str, html: str | None = None) -> Non
         payload["html"] = html
 
     resp = requests.post(
-        RESEND_ENDPOINT,
+        egress.check(RESEND_ENDPOINT, "sign-in code email"),
         json=payload,
         headers={"Authorization": f"Bearer {settings.RESEND_API_KEY}"},
         timeout=10,

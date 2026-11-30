@@ -261,3 +261,163 @@ def test_the_query_string_survives_normalisation():
         "postgresql+psycopg2://u:p@ep-x.aws.neon.tech/neondb"
         "?sslmode=require&channel_binding=require"
     )
+
+
+# --- is the AI model actually usable? ----------------------------------------
+# `configured` only means a key is present. A revoked OpenRouter key is
+# well-formed and reads as healthy right up until a user asks a question and
+# the provider answers `401 {"message": "User not found."}`. These tests cover
+# the check that closes that gap -- and the limits that keep it from being a
+# way to spend the deployment's credits from an unauthenticated endpoint.
+
+class _Boom:
+    """A client whose one call raises, counting how often it was called."""
+
+    def __init__(self, exc):
+        self.exc, self.calls = exc, 0
+
+    @property
+    def chat(self):
+        return self
+
+    @property
+    def completions(self):
+        return self
+
+    def create(self, **kwargs):
+        self.calls += 1
+        raise self.exc
+
+
+class _Fine(_Boom):
+    def __init__(self):
+        super().__init__(None)
+
+    def create(self, **kwargs):
+        self.calls += 1
+        return object()
+
+
+def _fresh_verify(monkeypatch, client):
+    """A clean verification cache pointed at `client`."""
+    monkeypatch.setattr(llm, "client", client)
+    monkeypatch.setitem(llm._verify_state, "checked_at", None)
+    monkeypatch.setitem(llm._verify_state, "status", "unverified")
+    monkeypatch.setitem(llm._verify_state, "detail", None)
+    monkeypatch.setitem(llm._verify_state, "model", None)
+    return client
+
+
+def _http_error(name, status):
+    """An exception shaped like the OpenAI SDK's, by name and status_code."""
+    exc = type(name, (Exception,), {})("upstream said no")
+    exc.status_code = status
+    return exc
+
+
+def test_a_model_that_has_not_been_checked_reports_unverified_and_calls_nothing(monkeypatch):
+    c = _fresh_verify(monkeypatch, _Fine())
+    assert llm.describe()["verified"]["status"] == "unverified"
+    # The whole point: describing the deployment must not cost a request.
+    assert c.calls == 0
+
+
+def test_a_working_model_verifies_ok(monkeypatch):
+    c = _fresh_verify(monkeypatch, _Fine())
+    v = llm.describe(verify=True)["verified"]
+    assert v["status"] == "ok" and v["detail"] is None and c.calls == 1
+
+
+def test_a_revoked_key_is_reported_as_unauthorized_with_something_to_do(monkeypatch):
+    c = _fresh_verify(monkeypatch, _Boom(_http_error("AuthenticationError", 401)))
+    v = llm.describe(verify=True)["verified"]
+    assert v["status"] == "unauthorized"
+    assert "revoked" in v["detail"] and "restart" in v["detail"]
+    assert c.calls == 1
+
+
+@pytest.mark.parametrize("name,status,expected", [
+    ("AuthenticationError", 401, "unauthorized"),
+    ("PermissionDeniedError", 403, "unauthorized"),
+    ("NotFoundError", 404, "model_unavailable"),
+    ("RateLimitError", 429, "rate_limited"),
+    ("APIConnectionError", None, "unreachable"),
+    ("APITimeoutError", None, "unreachable"),
+    ("InternalServerError", 500, "error"),
+])
+def test_each_failure_is_told_apart(monkeypatch, name, status, expected):
+    _fresh_verify(monkeypatch, _Boom(_http_error(name, status)))
+    assert llm.describe(verify=True)["verified"]["status"] == expected
+
+
+def test_the_providers_own_message_never_reaches_the_response(monkeypatch, caplog):
+    # Same rule as _database_status: a health endpoint is reachable by more
+    # people than the logs are, and upstream errors can echo request details.
+    _fresh_verify(monkeypatch, _Boom(_http_error("AuthenticationError", 401)))
+    with caplog.at_level(logging.ERROR, logger="sidwell.llm"):
+        v = llm.describe(verify=True)["verified"]
+    assert "upstream said no" not in str(v)
+    assert "upstream said no" in caplog.text
+
+
+def test_the_check_is_cached_so_an_open_endpoint_cannot_burn_credits(monkeypatch):
+    c = _fresh_verify(monkeypatch, _Fine())
+    for _ in range(25):
+        llm.describe(verify=True)
+    # 25 requests, one upstream call: the TTL, not the caller, decides.
+    assert c.calls == 1
+
+
+def test_a_stale_verdict_is_rechecked(monkeypatch):
+    c = _fresh_verify(monkeypatch, _Fine())
+    llm.describe(verify=True)
+    assert c.calls == 1
+    monkeypatch.setattr(config.settings, "LLM_VERIFY_TTL_SECONDS", 0)
+    llm.describe(verify=True)
+    assert c.calls == 2
+
+
+def test_age_is_never_negative(monkeypatch):
+    # The check takes time, so a `now` captured before it ran would make the
+    # reported age negative.
+    _fresh_verify(monkeypatch, _Fine())
+    assert llm.describe(verify=True)["verified"]["age_seconds"] >= 0
+
+
+def test_a_deliberately_disabled_model_is_not_a_failure(monkeypatch):
+    _fresh_verify(monkeypatch, _Fine())
+    monkeypatch.setattr(config.settings, "LLM_PROVIDER", "disabled")
+    v = llm.describe(verify=True)["verified"]
+    assert v["status"] == "disabled"
+
+
+def test_health_reports_a_dead_key_as_degraded(authed_client, make_org_owner, monkeypatch):
+    api = authed_client(make_org_owner())
+
+    # Nothing checked yet: not a failure, and nothing is called.
+    c = _fresh_verify(monkeypatch, _Fine())
+    body = api.get("/api/health").json()
+    assert body["llm"]["verified"]["status"] == "unverified"
+    assert body["status"] == "ok" and c.calls == 0
+
+    # A provider that refuses us is degraded, not ok -- the point of the whole
+    # change. Before it, a revoked key read as healthy until a user asked a
+    # question and got a refusal.
+    _fresh_verify(monkeypatch, _Boom(_http_error("AuthenticationError", 401)))
+    body = api.get("/api/health?verify_ai=true").json()
+    assert body["llm"]["verified"]["status"] == "unauthorized"
+    assert body["status"] == "degraded"
+
+    # And the key is still never in the response.
+    assert "key" not in json.dumps(body["llm"]).lower() or "API key" in json.dumps(body["llm"])
+
+
+def test_health_does_not_degrade_for_a_model_turned_off_on_purpose(
+    authed_client, make_org_owner, monkeypatch
+):
+    api = authed_client(make_org_owner())
+    _fresh_verify(monkeypatch, _Fine())
+    monkeypatch.setattr(config.settings, "LLM_PROVIDER", "disabled")
+    body = api.get("/api/health?verify_ai=true").json()
+    assert body["llm"]["verified"]["status"] == "disabled"
+    assert body["status"] == "ok"

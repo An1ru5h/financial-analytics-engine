@@ -151,6 +151,10 @@ def _start_scheduler() -> None:
         start_scheduler()
     else:
         logger.info("Scheduler off on this instance (SCHEDULER_ENABLED=false).")
+    # Find out whether the AI model actually works, rather than waiting for a
+    # user to discover it. In a background thread: a provider that hangs must
+    # not delay the port opening, and a failed check is never fatal.
+    llm.verify_in_background()
 
 
 @app.on_event("shutdown")
@@ -225,7 +229,15 @@ def health_ready(db: Session = Depends(get_db)):
 
 
 @app.get("/api/health")
-def health_check(db: Session = Depends(get_db)):
+def health_check(db: Session = Depends(get_db), verify_ai: bool = False):
+    """Full status. `?verify_ai=true` asks the AI provider for real.
+
+    That call is cached and throttled in app/core/llm.py, so this endpoint
+    being unauthenticated cannot be used to spend the deployment's credits:
+    however often it is asked, at most one provider call happens per
+    LLM_VERIFY_TTL_SECONDS. Without the flag, the last known verdict is
+    reported and nothing is called.
+    """
     db_status = _database_status(db)
 
     sample_sales_rows = None
@@ -235,9 +247,15 @@ def health_check(db: Session = Depends(get_db)):
     except Exception:
         pass
 
-    ai = llm.describe()
+    ai = llm.describe(verify=verify_ai)
+    # A key that is merely present used to read as healthy right up until
+    # someone asked a question. "unverified" is not a failure -- no check has
+    # run yet -- but a provider that has actually refused us is degraded, and
+    # "disabled" is a deliberate configuration rather than a fault.
+    ai_ok = ai["verified"]["status"] in ("ok", "unverified", "disabled") and (
+        ai["configured"] or ai["provider"] == "disabled")
     return {
-        "status": "ok" if db_status == "healthy" and (ai["configured"] or ai["provider"] == "disabled") else "degraded",
+        "status": "ok" if db_status == "healthy" and ai_ok else "degraded",
         "service": "sidwell-backend",
         "build": os.getenv("SIDWELL_BUILD", os.getenv("RENDER_GIT_COMMIT", "local"))[:12],
         "environment": settings.ENVIRONMENT,

@@ -23,6 +23,8 @@ can't be pointed at a host it hasn't allowed.
 from __future__ import annotations
 
 import logging
+import threading
+import time
 from typing import Any, Dict, Iterator, List, Optional
 
 from openai import AzureOpenAI, OpenAI
@@ -95,11 +97,117 @@ def is_configured() -> bool:
     return bool(settings.LLM_BASE_URL)
 
 
-def describe() -> dict:
-    """What the health endpoint reports: never the key."""
+# --- is the model actually usable? --------------------------------------------
+# `is_configured()` says a key is *present*. It cannot say the key works, and
+# the difference is not academic: a revoked OpenRouter key is well-formed and
+# reads as healthy until someone asks a question and gets
+# `401 {"message": "User not found."}` back. Verification makes one real,
+# five-token call and reports what the provider said.
+#
+# /api/health is unauthenticated, so this must not be callable at will: the
+# result is cached and the lock plus TTL mean at most one provider call per
+# LLM_VERIFY_TTL_SECONDS no matter how often anything asks.
+
+_verify_lock = threading.Lock()
+_verify_state: Dict[str, Any] = {"status": "unverified", "detail": None, "checked_at": None, "model": None}
+
+
+def _classify(exc: Exception) -> tuple:
+    """(status, the line we are willing to show) for a failed check.
+
+    The provider's own message goes to the log, never to the response: a health
+    endpoint is reachable by more people than the logs are, and upstream errors
+    can echo request details.
+    """
+    status = getattr(exc, "status_code", None)
+    name = type(exc).__name__
+    if isinstance(exc, LLMUnavailable):
+        return "disabled", str(exc)
+    if status in (401, 403) or name == "AuthenticationError" or name == "PermissionDeniedError":
+        return "unauthorized", ("The provider rejected the API key. It is set, but revoked, "
+                                "mistyped, or belongs to a closed account. Replace it and restart.")
+    if status == 404 or name == "NotFoundError":
+        return "model_unavailable", ("The provider does not offer the configured model. Check "
+                                     "LLM_PLANNER_MODEL and LLM_EXPLAINER_MODEL.")
+    if status == 429 or name == "RateLimitError":
+        return "rate_limited", "The provider is rate-limiting or the account is out of credit."
+    if name in ("APIConnectionError", "APITimeoutError") or status is None:
+        return "unreachable", "Could not reach the provider: network, DNS, or the endpoint is down."
+    return "error", f"The provider returned an unexpected error (HTTP {status})."
+
+
+def _run_check() -> Dict[str, Any]:
+    model = settings.LLM_EXPLAINER_MODEL
+    if settings.LLM_PROVIDER == "disabled":
+        return {"status": "disabled", "detail": "LLM_PROVIDER=disabled: no model is configured.",
+                "checked_at": time.time(), "model": None}
+    if not is_configured():
+        return {"status": "not_configured",
+                "detail": "No API key or endpoint is set for the configured provider.",
+                "checked_at": time.time(), "model": model}
+    try:
+        client.chat.completions.create(
+            model=model,
+            messages=[{"role": "user", "content": "ok"}],
+            max_tokens=1,
+            timeout=settings.LLM_VERIFY_TIMEOUT_SECONDS,
+        )
+        return {"status": "ok", "detail": None, "checked_at": time.time(), "model": model}
+    except Exception as e:  # noqa: BLE001 -- every failure is reportable, none is fatal
+        status, detail = _classify(e)
+        logger.error("Health check: AI model %s (model=%s): %s", status, model, e)
+        return {"status": status, "detail": detail, "checked_at": time.time(), "model": model}
+
+
+def verification(allow_check: bool = False) -> Dict[str, Any]:
+    """The cached verdict, refreshing it only if asked and only if stale.
+
+    `allow_check=False` never calls the provider, so a liveness poll costs
+    nothing. With `allow_check=True` a call happens only when the cached
+    verdict is older than the TTL.
+    """
+    now = time.time()
+    with _verify_lock:
+        at = _verify_state["checked_at"]
+        stale = at is None or (now - at) >= settings.LLM_VERIFY_TTL_SECONDS
+        if allow_check and stale:
+            _verify_state.update(_run_check())
+            at = _verify_state["checked_at"]
+            # The check itself took time, so `now` is older than `at` and a
+            # stale `now` would report a negative age.
+            now = time.time()
+        age = None if at is None else max(0.0, round(now - at, 1))
+        return {"status": _verify_state["status"], "detail": _verify_state["detail"],
+                "model": _verify_state["model"], "age_seconds": age}
+
+
+def verify_in_background() -> None:
+    """One check shortly after startup, so the log and /api/health know the
+    answer before a user discovers it by asking a question. In a thread
+    because a provider that hangs must not delay the port opening."""
+    def run():
+        try:
+            verification(allow_check=True)
+            v = verification()
+            if v["status"] == "ok":
+                logger.info("AI model reachable (%s).", v["model"])
+            elif v["status"] != "disabled":
+                logger.warning("AI model not usable: %s -- %s", v["status"], v["detail"])
+        except Exception as e:  # noqa: BLE001
+            logger.error("Health check: model verification failed to run: %s", e)
+    threading.Thread(target=run, name="llm-verify", daemon=True).start()
+
+
+def describe(verify: bool = False) -> dict:
+    """What the health endpoint reports: never the key.
+
+    `configured` means a key or endpoint is set. `verified` is what the
+    provider actually said -- "unverified" until a check has run.
+    """
     return {"provider": settings.LLM_PROVIDER, "configured": is_configured(), "region": settings.LLM_REGION or None,
             "data_regions": settings.DATA_REGIONS,
-            "planner_model": settings.LLM_PLANNER_MODEL, "explainer_model": settings.LLM_EXPLAINER_MODEL}
+            "planner_model": settings.LLM_PLANNER_MODEL, "explainer_model": settings.LLM_EXPLAINER_MODEL,
+            "verified": verification(allow_check=verify)}
 
 
 client = build_client()

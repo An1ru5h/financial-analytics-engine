@@ -20,7 +20,12 @@ services:
     name: sidwell-backend
     env: python
     rootDir: backend
-    buildCommand: pip install -r requirements.txt
+    # -c pins the resolved versions to the set the suite is green against.
+    # This is the host the comment at the top of requirements.txt is about: an
+    # unbounded resolve took sqlalchemy to 2.1 here, the default postgresql
+    # DBAPI changed under it, and the service died inside `alembic upgrade
+    # head`. Bounds alone still allow a different resolve on every deploy.
+    buildCommand: pip install -r requirements.txt -c constraints.txt
     startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
     envVars:
       - key: PYTHON_VERSION

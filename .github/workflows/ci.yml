@@ -24,7 +24,11 @@ jobs:
       working-directory: ./backend
       run: |
         python -m pip install --upgrade pip
-        pip install -r requirements.txt
+        # -c pins the resolved versions to the set the suite is green against.
+        # Without it, requirements.txt's upper bounds still let CI resolve a
+        # different pytest/openai/pandas than any developer has, so a green
+        # local run says nothing about this job. See backend/constraints.txt.
+        pip install -r requirements.txt -c constraints.txt
 
     - name: Run Pytest Test Suite
       working-directory: ./backend

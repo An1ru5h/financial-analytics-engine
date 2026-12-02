@@ -33,7 +33,7 @@ function SuggestedPrompts({ onSelectPrompt, onOpenWorkflow, onBrowseWorkflows })
       {/* Header */}
       <div className="space-y-1.5">
         <h1 className="text-2xl md:text-3xl font-bold text-slate-900 tracking-tight">What do you need to get done?</h1>
-        <p className="text-sm text-slate-600">Run a close workflow, or ask about your numbers in the box below.</p>
+        <p className="text-sm text-slate-600">Run a close workflow, or ask about your numbers — the questions below are a good place to start.</p>
       </div>
 
       {/* Workflows */}

@@ -2,16 +2,16 @@ import React from 'react';
 
 const GAPS = [
   {
-    tool: 'ERP & consolidation tools',
-    gap: "Close the books but don't explain them.",
+    tool: 'Your ERP',
+    gap: 'Closes the books. It was never built to explain them.',
   },
   {
     tool: 'BI dashboards',
     gap: "Show what moved, not why, and don't write anything.",
   },
   {
-    tool: 'Generic AI chat',
-    gap: "Writes fluently, but finance can't sign a number nobody can prove. One made-up figure in a board pack ends trust in the tool.",
+    tool: 'Spreadsheets and generic AI',
+    gap: "One gets you there by hand, over days. The other writes fluently and can't prove a single figure, and one made-up number in a board pack ends trust in the tool.",
   },
 ];
 
@@ -28,8 +28,8 @@ export default function WhySidwell({ compact = false }) {
         </h2>
         {!compact && (
           <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-            After the books close, finance spends days turning numbers into an explanation leadership can trust,
-            and the result still can't be traced back to the data.
+            Once the books are closed, the month-end write-up is still done by hand, and the explanation
+            that reaches leadership can't be traced back to the ledger it came from.
           </p>
         )}
       </div>

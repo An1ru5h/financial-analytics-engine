@@ -189,7 +189,7 @@ test('workflow library opens available workflows only', () => {
 test('home shows why current tools fall short', () => {
   render(<SuggestedPrompts onSelectPrompt={() => {}} onOpenWorkflow={() => {}} onBrowseWorkflows={() => {}} />);
   expect(screen.getByText("Why current tools don't fix it")).toBeInTheDocument();
-  expect(screen.getByText(/finance can't sign a number nobody can prove/)).toBeInTheDocument();
+  expect(screen.getByText(/can't prove a single figure/)).toBeInTheDocument();
 });
 
 

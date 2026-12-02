@@ -75,7 +75,7 @@ export function CatalogCard({ spec, connecting, disconnected, onConnect }) {
   else if (disconnected) state = 'disconnected';
 
   const label = state === 'connected' && count > 1 ? `${count} connected` : undefined;
-  const ctaLabel = spec.auth_type === AUTH.LEDGER ? 'Connect in close' :
+  const ctaLabel = spec.auth_type === AUTH.LEDGER ? 'Set up in Monthly close' :
     spec.auth_type === AUTH.FILE_UPLOAD
       ? count > 0 ? 'Upload another' : 'Upload a file'
       : count > 0 ? 'Add another' : disconnected ? 'Reconnect' : 'Connect';

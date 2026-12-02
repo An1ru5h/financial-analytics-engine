@@ -35,6 +35,10 @@ const INVITE_PATH_PREFIX = '/invite/';
 // Paths that open the Connectors tab directly. /connectors is where the
 // QuickBooks OAuth callback lands; /sources is its older landing path.
 const CONNECTORS_PATHS = ['/connectors', '/sources'];
+// Consolidation is built and routable, but hidden from the sidebar: the buyer
+// we target runs a single entity, so the nav entry is off-message for them.
+// Set REACT_APP_CONSOLIDATION=true to show it again.
+const CONSOLIDATION_IN_NAV = process.env.REACT_APP_CONSOLIDATION === 'true';
 
 function readOAuthReturn() {
   if (typeof window === 'undefined') return null;
@@ -1020,11 +1024,11 @@ function App() {
                   label: 'Monthly close',
                   icon: <><rect x="3" y="4" width="18" height="17" rx="2" /><path d="M3 9h18M8 2v4M16 2v4" /></>,
                 },
-                {
+                ...(CONSOLIDATION_IN_NAV ? [{
                   view: 'consolidation',
                   label: 'Consolidation',
                   icon: <><circle cx="6" cy="6" r="3" /><circle cx="18" cy="6" r="3" /><circle cx="12" cy="18" r="3" /><path d="M8 8l3 7M16 8l-3 7" /></>,
-                },
+                }] : []),
               ].map((item) => (
                 <button
                   key={item.view}

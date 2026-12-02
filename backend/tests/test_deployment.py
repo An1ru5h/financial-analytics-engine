@@ -355,6 +355,32 @@ def test_each_failure_is_told_apart(monkeypatch, name, status, expected):
     assert llm.describe(verify=True)["verified"]["status"] == expected
 
 
+def test_the_check_reserves_what_a_real_answer_reserves(monkeypatch):
+    """A one-token probe cannot detect an exhausted account.
+
+    OpenRouter prices a request against its whole reserved output budget, so
+    `max_tokens=1` stayed affordable at a balance where every real request
+    was refused with 402. Production reported "ok" while the app could not
+    answer a single question. The probe now reserves the explainer's own
+    ceiling, so what it proves is what the next real call needs.
+    """
+    class _Recorder:
+        def __init__(self):
+            self.kwargs = None
+            self.chat = self
+            self.completions = self
+
+        def create(self, **kwargs):
+            self.kwargs = kwargs
+            return object()
+
+    rec = _Recorder()
+    _fresh_verify(monkeypatch, rec)
+    assert llm.describe(verify=True)["verified"]["status"] == "ok"
+    assert rec.kwargs["max_tokens"] == config.settings.LLM_EXPLAINER_MAX_TOKENS
+    assert rec.kwargs["max_tokens"] > 1
+
+
 def test_out_of_credit_does_not_invite_a_retry(monkeypatch):
     """The failure the live app actually hit: a 402 from the provider.
 

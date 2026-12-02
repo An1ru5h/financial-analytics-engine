@@ -156,7 +156,14 @@ def _run_check() -> Dict[str, Any]:
         client.chat.completions.create(
             model=model,
             messages=[{"role": "user", "content": "ok"}],
-            max_tokens=1,
+            # Reserve what a real answer reserves, not one token. A provider
+            # that prices a request against its whole output budget -- as
+            # OpenRouter does -- will refuse an explanation for want of
+            # credit while happily serving a 1-token probe, so the old check
+            # reported "ok" on an account that could not answer a single
+            # question. It is a ceiling, not a target: the reply is still a
+            # word long, so this costs no more than before.
+            max_tokens=settings.LLM_EXPLAINER_MAX_TOKENS,
             timeout=settings.LLM_VERIFY_TIMEOUT_SECONDS,
         )
         return {"status": "ok", "detail": None, "checked_at": time.time(), "model": model}

@@ -257,7 +257,14 @@ def health_check(db: Session = Depends(get_db), verify_ai: bool = False):
     return {
         "status": "ok" if db_status == "healthy" and ai_ok else "degraded",
         "service": "sidwell-backend",
-        "build": os.getenv("SIDWELL_BUILD", os.getenv("RENDER_GIT_COMMIT", "local"))[:12],
+        # `or`, not getenv's default: the Dockerfile always defines
+        # SIDWELL_BUILD, so a two-argument getenv found "" (or the ARG's own
+        # placeholder) and never reached RENDER_GIT_COMMIT. Every deployed
+        # image reported "local" and no one could tell which commit was
+        # answering -- including during a release, when that is the one
+        # question worth asking.
+        "build": (os.getenv("SIDWELL_BUILD") or os.getenv("RENDER_GIT_COMMIT")
+                  or "local")[:12],
         "environment": settings.ENVIRONMENT,
         "deployment": settings.DEPLOYMENT_MODE,
         "auth_optional": settings.AUTH_OPTIONAL,

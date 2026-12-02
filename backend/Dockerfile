@@ -20,7 +20,10 @@ RUN pip wheel --wheel-dir /wheels -r requirements.txt -c constraints.txt
 
 # --- runtime ---------------------------------------------------------------------
 FROM python:3.11-slim
-ARG SIDWELL_BUILD=local
+# Empty by default so the runtime falls through to the platform's own commit
+# variable (Render sets RENDER_GIT_COMMIT). A literal default here is what
+# made every image report "local".
+ARG SIDWELL_BUILD=
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \

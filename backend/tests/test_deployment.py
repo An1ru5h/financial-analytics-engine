@@ -470,3 +470,32 @@ def test_health_does_not_degrade_for_a_model_turned_off_on_purpose(
     body = api.get("/api/health?verify_ai=true").json()
     assert body["llm"]["verified"]["status"] == "disabled"
     assert body["status"] == "ok"
+
+
+@pytest.mark.parametrize("env,expected", [
+    ({}, "local"),
+    ({"RENDER_GIT_COMMIT": "abcdef1234567890"}, "abcdef123456"),
+    # The case that was broken in production: the image defines the variable
+    # but leaves it empty, so the platform's commit must still win.
+    ({"SIDWELL_BUILD": "", "RENDER_GIT_COMMIT": "abcdef1234567890"}, "abcdef123456"),
+    ({"SIDWELL_BUILD": "deadbeefcafe", "RENDER_GIT_COMMIT": "abcdef1234567890"}, "deadbeefcafe"),
+])
+def test_health_reports_the_commit_that_is_answering(monkeypatch, env, expected):
+    """Every deployed image said "build": "local".
+
+    main.py read os.getenv("SIDWELL_BUILD", os.getenv("RENDER_GIT_COMMIT")),
+    and the Dockerfile always defines SIDWELL_BUILD -- so the fallback was
+    unreachable and no deploy could be identified from outside. During a
+    release that is the one question worth asking.
+    """
+    import os as _os
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    for key in ("SIDWELL_BUILD", "RENDER_GIT_COMMIT"):
+        monkeypatch.delenv(key, raising=False)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+
+    with TestClient(app) as c:
+        assert c.get("/api/health").json()["build"] == expected

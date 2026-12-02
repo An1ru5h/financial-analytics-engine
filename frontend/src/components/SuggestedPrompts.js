@@ -6,24 +6,24 @@ function SuggestedPrompts({ onSelectPrompt, onOpenWorkflow, onBrowseWorkflows })
   // Each card sends a prompt the chat engine already handles.
   const prompts = [
     {
-      title: 'Budget vs actuals bridge',
-      subtitle: 'Department variances, favourable or unfavourable, with the drivers',
-      prompt: 'Show a financial waterfall bridge from Budget to Actuals by department',
+      title: 'Why did Engineering overspend?',
+      subtitle: 'The February cloud spike, explained with the business reason behind it',
+      prompt: 'Why did Engineering go over budget in February 2026?',
     },
     {
-      title: 'Anomaly check',
-      subtitle: 'Unbudgeted spend and missing actuals worth checking',
-      prompt: 'Unbudgeted Spend Audit: Surface missing actuals and statistical anomalies',
+      title: 'Budget vs actuals by department',
+      subtitle: 'Who is over, who is under, and by how much this year',
+      prompt: 'Show actual vs budget by department for 2026',
     },
     {
-      title: 'Write it up as a document',
-      subtitle: 'The same analysis, packaged as a report you can hand over',
-      prompt: 'Generate a variance report for this period',
+      title: 'Is revenue tracking to plan?',
+      subtitle: 'Monthly revenue against plan, and what drove the beat',
+      prompt: 'How is revenue tracking vs plan in 2026, month by month?',
     },
     {
-      title: 'Draft a journal entry',
-      subtitle: 'Plain English in, balanced debits and credits out — nothing posted',
-      prompt: 'Draft a journal entry to accrue $12,000 of software expense for this month',
+      title: 'This year vs last year',
+      subtitle: 'Spend by department, 2026 against 2025',
+      prompt: 'Compare 2026 expenses to 2025 by department',
     },
   ];
   const featured = WORKFLOWS.slice(0, 3);

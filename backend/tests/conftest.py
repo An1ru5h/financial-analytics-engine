@@ -25,8 +25,17 @@ os.environ.setdefault("AUTH_OPTIONAL", "true")
 # with every status collapsed to "not_configured". Emptying the keys here
 # means tests run against the CI environment, not the developer's, and a test
 # that needs a configured provider says so itself with monkeypatch.
+#
+# Emptying the keys alone is not enough. is_configured() consults LLM_BASE_URL
+# for every provider that is not openrouter or bedrock, so a developer who
+# points .env at an OpenAI-compatible endpoint reopens the same gap with a
+# different variable: configured locally, not configured in CI. The provider
+# is pinned to the CI default here, and a test that needs a live-looking one
+# sets it itself with monkeypatch.
 os.environ["LLM_API_KEY"] = ""
 os.environ["OPENROUTER_API_KEY"] = ""
+os.environ["LLM_PROVIDER"] = "openrouter"
+os.environ["LLM_BASE_URL"] = ""
 
 
 def _cleanup_test_db():

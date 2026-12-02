@@ -129,8 +129,15 @@ def _classify(exc: Exception) -> tuple:
     if status == 404 or name == "NotFoundError":
         return "model_unavailable", ("The provider does not offer the configured model. Check "
                                      "LLM_PLANNER_MODEL and LLM_EXPLAINER_MODEL.")
+    if status == 402:
+        # 402 is the one code that means exactly "pay": retrying cannot clear
+        # it, so it must not be reported as a transient condition. Kept above
+        # the 429 branch, which is genuinely "come back later".
+        return "insufficient_credit", ("The provider has refused the request for payment: the "
+                                       "account is out of credit. Add credit to the provider "
+                                       "account -- retrying will not clear this.")
     if status == 429 or name == "RateLimitError":
-        return "rate_limited", "The provider is rate-limiting or the account is out of credit."
+        return "rate_limited", "The provider is rate-limiting. Retrying later should clear it."
     if name in ("APIConnectionError", "APITimeoutError") or status is None:
         return "unreachable", "Could not reach the provider: network, DNS, or the endpoint is down."
     return "error", f"The provider returned an unexpected error (HTTP {status})."
@@ -243,7 +250,10 @@ def stream_text(
         model=model or EXPLAINER_MODEL,
         messages=messages,
         stream=True,
-        **kwargs,
+        # Same reason as the planner call: an unbounded request is priced
+        # against the model's entire output budget. A caller that needs a
+        # different ceiling passes its own max_tokens.
+        **{"max_tokens": settings.LLM_EXPLAINER_MAX_TOKENS, **kwargs},
     )
     for chunk in stream:
         # A provider may send chunks carrying only role or usage metadata, and

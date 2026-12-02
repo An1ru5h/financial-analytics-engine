@@ -11,7 +11,9 @@ from sqlalchemy import (
     JSON,
     Boolean,
     ForeignKey,
+    Index,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import relationship
 
@@ -116,6 +118,15 @@ class EmailOtp(Base):
 class DataSource(Base):
     __tablename__ = "data_sources"
 
+    # An org may hold any number of real sources but exactly one built-in
+    # sample source. Enforced here because ensure_sample_source() reads then
+    # inserts, and concurrent page loads raced it into creating duplicates.
+    __table_args__ = (
+        Index("uq_data_sources_one_sample_per_org", "org_id", unique=True,
+              sqlite_where=text("kind = 'sample'"),
+              postgresql_where=text("kind = 'sample'")),
+    )
+
     id = Column(Integer, primary_key=True, index=True)
     org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
     name = Column(String, nullable=False)
@@ -143,6 +154,13 @@ class DataSource(Base):
 
 class Dataset(Base):
     __tablename__ = "datasets"
+
+    # One row per physical table within a source: the same table registered
+    # twice is a duplicate, not a second dataset.
+    __table_args__ = (
+        UniqueConstraint("data_source_id", "physical_name",
+                         name="uq_datasets_source_physical"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)

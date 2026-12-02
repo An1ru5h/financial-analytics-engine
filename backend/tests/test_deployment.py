@@ -342,6 +342,9 @@ def test_a_revoked_key_is_reported_as_unauthorized_with_something_to_do(monkeypa
     ("AuthenticationError", 401, "unauthorized"),
     ("PermissionDeniedError", 403, "unauthorized"),
     ("NotFoundError", 404, "model_unavailable"),
+    # 402 is the only status that cannot be cleared by waiting, so it must not
+    # be folded into rate_limited: the two call for opposite advice.
+    ("PaymentRequiredError", 402, "insufficient_credit"),
     ("RateLimitError", 429, "rate_limited"),
     ("APIConnectionError", None, "unreachable"),
     ("APITimeoutError", None, "unreachable"),
@@ -350,6 +353,24 @@ def test_a_revoked_key_is_reported_as_unauthorized_with_something_to_do(monkeypa
 def test_each_failure_is_told_apart(monkeypatch, name, status, expected):
     _fresh_verify(monkeypatch, _Boom(_http_error(name, status)))
     assert llm.describe(verify=True)["verified"]["status"] == expected
+
+
+def test_out_of_credit_does_not_invite_a_retry(monkeypatch):
+    """The failure the live app actually hit: a 402 from the provider.
+
+    Retrying a 402 can never succeed, so the chat endpoint must not answer
+    with "try again in a moment". It passes 402 through, which also makes the
+    streaming path's `retryable = status >= 500` come out false by itself.
+    """
+    from app.api import chat
+
+    err = chat._orchestration_http_error(_http_error("PaymentRequiredError", 402))
+    assert err.status_code == 402
+    assert "try again" not in err.detail.lower()
+    assert "credit" in err.detail.lower()
+
+    other = chat._orchestration_http_error(RuntimeError("something else"))
+    assert other.status_code == 502 and "try again" in other.detail.lower()
 
 
 def test_the_providers_own_message_never_reaches_the_response(monkeypatch, caplog):

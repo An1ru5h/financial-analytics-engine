@@ -6,6 +6,7 @@ has something to query and every legacy demo prompt keeps working.
 from dataclasses import dataclass
 from typing import Optional
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.connectors.app_table_connector import AppTableConnector
@@ -74,11 +75,25 @@ class DatasetContext:
 
 
 def ensure_sample_source(db: Session, org_id: int) -> models.DataSource:
-    src = (
-        db.query(models.DataSource)
-        .filter(models.DataSource.org_id == org_id, models.DataSource.kind == "sample")
-        .first()
-    )
+    """The org's one built-in sample source, created if it does not exist yet.
+
+    Check-then-insert is not safe here and the duplicates proved it: four
+    endpoints call this, the Data Sources page loads three of them at once,
+    and two requests that both found nothing both inserted. An organisation
+    ended up with two "Sample Data (Built-in)" sources and six datasets, with
+    the extra copies milliseconds apart. The unique indexes added in
+    d4c8e1f73a02 make the second insert fail instead of succeeding, and the
+    loser re-reads the row the winner committed.
+    """
+    def _existing() -> Optional[models.DataSource]:
+        return (
+            db.query(models.DataSource)
+            .filter(models.DataSource.org_id == org_id, models.DataSource.kind == "sample")
+            .order_by(models.DataSource.id)
+            .first()
+        )
+
+    src = _existing()
     if src is None:
         src = models.DataSource(
             org_id=org_id,
@@ -87,8 +102,18 @@ def ensure_sample_source(db: Session, org_id: int) -> models.DataSource:
             config_json={},
             status="connected",
         )
-        db.add(src)
-        db.flush()
+        try:
+            # A SAVEPOINT, not the outer transaction: a plain rollback here
+            # would also discard whatever this call had already created.
+            with db.begin_nested():
+                db.add(src)
+                db.flush()
+        except IntegrityError:
+            # Another request created it between our read and our insert.
+            # The SAVEPOINT rollback has already discarded our pending row.
+            src = _existing()
+            if src is None:
+                raise
 
     for physical, fields in _SAMPLE_FIELDS.items():
         ds = (
@@ -109,8 +134,15 @@ def ensure_sample_source(db: Session, org_id: int) -> models.DataSource:
                 kind="table",
                 schema_snapshot_json={"columns": [f[0] for f in fields]},
             )
-            db.add(ds)
-            db.flush()
+            try:
+                with db.begin_nested():
+                    db.add(ds)
+                    db.flush()
+            except IntegrityError:
+                # Same race, one level down: both requests got past the source
+                # check with the same src.id. The fields belong to whichever
+                # dataset won, so this one has nothing left to do.
+                continue
             for name, dtype, role in fields:
                 db.add(
                     models.Field(

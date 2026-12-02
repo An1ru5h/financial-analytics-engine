@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.db import models
 from app.db.session import SessionLocal, get_db
+from app.core import llm
 from app.core.auth import get_current_user
 from app.core.config import settings
 from app.core.rate_limit import check_rate_limit
@@ -183,7 +184,18 @@ def _route(
     try:
         ctx = get_dataset_context(db, user.org_id, req.dataset_id)
     except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        # A dataset the client still remembers but the org no longer has:
+        # a deleted dataset, or a selection carried over from another
+        # organisation. The code lets the client drop its stale selection
+        # and ask again against the default instead of dead-ending the
+        # conversation, which is what it did before.
+        logger.warning("Stale dataset reference org_id=%s dataset_id=%s", user.org_id, req.dataset_id)
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "dataset_not_found",
+                    "message": "That dataset is no longer available in this workspace. "
+                               "Ask again to use your default data, or pick another dataset."},
+        )
     label = None if ctx is None else (
         "Sample Data" if ctx.is_legacy_financial else ctx.dataset.display_name
     )
@@ -200,9 +212,28 @@ def _route(
             Orchestrator(db, events=events).execute_and_explain(req.message, dataset_ctx=ctx),
             label,
         )
-    except Exception:
+    except Exception as exc:
         logger.exception("Chat orchestration failed for org_id=%s dataset_id=%s", user.org_id, req.dataset_id)
-        raise HTTPException(status_code=502, detail="Analysis failed — please try again in a moment.")
+        raise _orchestration_http_error(exc)
+
+
+def _orchestration_http_error(exc: Exception) -> HTTPException:
+    """The HTTPException to raise for a failed analysis.
+
+    "Please try again" is the right advice for a transient fault and the wrong
+    advice for an exhausted provider account: no number of retries clears a
+    402, so telling the user to retry sends them round a loop that cannot end.
+    402 is passed through rather than collapsed into 502, which also makes the
+    streaming path's `retryable = status >= 500` come out false by itself.
+    """
+    status, _ = llm._classify(exc)
+    if status == "insufficient_credit":
+        return HTTPException(
+            status_code=402,
+            detail="The AI provider account is out of credit, so the analysis could not run. "
+                   "Retrying will not help until credit is added.",
+        )
+    return HTTPException(status_code=502, detail="Analysis failed — please try again in a moment.")
 
 
 def _answer(
@@ -349,16 +380,26 @@ async def _stream_answer(request: Request, req: ChatRequest, user_id: int):
             if partial and result is None:
                 result = {"text": partial}
         except HTTPException as e:
+            detail = e.detail
+            code, message = "request_failed", str(detail)
+            retryable = e.status_code >= 500
+            if isinstance(detail, dict):
+                code = detail.get("code", code)
+                message = detail.get("message", message)
+                # A stale dataset is recoverable: the client clears the
+                # selection and the same question runs on the default.
+                retryable = detail.get("retryable", code == "dataset_not_found")
             try:
-                sink.payload("error", code="request_failed", message=str(e.detail),
-                             retryable=e.status_code >= 500)
+                sink.payload("error", code=code, message=message, retryable=retryable)
             except StreamCancelled:
                 pass
-        except Exception:
+        except Exception as exc:
             logger.exception("Streamed chat failed for user_id=%s", user_id)
+            err = _orchestration_http_error(exc)
             try:
-                sink.payload("error", code="analysis_failed", retryable=True,
-                             message="Analysis failed — please try again in a moment.")
+                sink.payload("error", code="analysis_failed",
+                             retryable=err.status_code >= 500,
+                             message=str(err.detail))
             except StreamCancelled:
                 pass
         finally:

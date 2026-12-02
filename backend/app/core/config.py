@@ -95,6 +95,14 @@ class Settings:
         "LLM_PLANNER_MODEL", os.getenv("SIDWELL_PLANNER_MODEL", "meta-llama/llama-3.1-8b-instruct"))
     LLM_EXPLAINER_MODEL: str = os.getenv(
         "LLM_EXPLAINER_MODEL", os.getenv("SIDWELL_EXPLAINER_MODEL", "openai/gpt-4o-mini"))
+
+    # An explicit output ceiling on every model call. Without one, OpenRouter
+    # reserves the model's entire output budget and prices the request against
+    # it, so a planner call that returns a few hundred tokens was being gated
+    # on ~117k and failing with 402 Payment Required. These are ceilings, not
+    # targets: the model stops when it is done.
+    LLM_PLANNER_MAX_TOKENS: int = int(os.getenv("LLM_PLANNER_MAX_TOKENS", "1024"))
+    LLM_EXPLAINER_MAX_TOKENS: int = int(os.getenv("LLM_EXPLAINER_MAX_TOKENS", "2048"))
     LLM_TIMEOUT_SECONDS: float = float(os.getenv("LLM_TIMEOUT_SECONDS", "30"))
     # A whole-stream budget, not a per-read timeout. LLM_TIMEOUT_SECONDS is
     # right for establishing the connection and for a single blocking call,

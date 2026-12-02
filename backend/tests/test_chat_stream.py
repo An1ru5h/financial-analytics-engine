@@ -114,7 +114,7 @@ def fake_model(monkeypatch):
     plan = FinancialAnalysisPlan(metric="expenses", analysis="variance",
                                  comparison="budget", group_by=["department"])
     monkeypatch.setattr(orch_module.Orchestrator, "generate_query_plan",
-                        lambda self, question: plan)
+                        lambda self, question, history=None: plan)
 
     full_text = "".join(NARRATIVE)
 
@@ -235,7 +235,7 @@ def test_the_model_being_unavailable_is_an_error_event_not_a_crash(client, monke
     plan = FinancialAnalysisPlan(metric="expenses", analysis="variance",
                                  comparison="budget", group_by=["department"])
     monkeypatch.setattr(orch_module.Orchestrator, "generate_query_plan",
-                        lambda self, question: plan)
+                        lambda self, question, history=None: plan)
 
     def no_model(messages, model=None, timeout=None, **kwargs):
         raise llm_module.LLMUnavailable("the model is off in this deployment")

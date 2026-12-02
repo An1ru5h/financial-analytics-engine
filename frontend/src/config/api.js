@@ -101,6 +101,7 @@ export const API_ENDPOINTS = {
   closeLedgerFileDelete: (id, fileId) => `${API_BASE_URL}/api/close/ledgers/${id}/files/${fileId}`,
   closeLedgerTemplate: (kind) => `${API_BASE_URL}/api/close/ledgers/templates/${kind}`,
   closeNetsuite: `${API_BASE_URL}/api/close/ledgers/netsuite`,
+  closeErp: (slug) => `${API_BASE_URL}/api/close/ledgers/${slug}`,
   closePolicy: `${API_BASE_URL}/api/close/policy`,
 
   // Document library (Harvey-like RAG)

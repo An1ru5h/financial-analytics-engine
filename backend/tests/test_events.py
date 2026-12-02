@@ -59,7 +59,7 @@ def fake_model(monkeypatch):
     plan = FinancialAnalysisPlan(metric="expenses", analysis="variance",
                                  comparison="budget", group_by=["department"])
     monkeypatch.setattr(orch_module.Orchestrator, "generate_query_plan",
-                        lambda self, question: plan)
+                        lambda self, question, history=None: plan)
 
     class _Msg:
         content = "Technology overspent by $200."

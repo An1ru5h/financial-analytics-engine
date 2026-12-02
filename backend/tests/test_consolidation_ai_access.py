@@ -88,7 +88,7 @@ def test_non_consolidation_questions_still_go_to_the_dataset_engine(group, monke
     api, *_ = group
     called = {}
     monkeypatch.setattr("app.api.chat.Orchestrator.execute_and_explain",
-                        lambda self, q, dataset_ctx=None: called.setdefault("q", q) and {"text": "dataset answer"})
+                        lambda self, q, dataset_ctx=None, history=None: called.setdefault("q", q) and {"text": "dataset answer"})
     body = _chat(api, "Show revenue by region").json()
     assert called["q"] == "Show revenue by region" and body["text"] == "dataset answer"
 

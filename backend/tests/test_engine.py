@@ -98,7 +98,7 @@ def test_model_rejection_is_reported_never_faked(db_session, monkeypatch):
     """
     from app.engine import orchestrator as orch_module
 
-    def rejected(self, question):
+    def rejected(self, question, history=None):
         raise RuntimeError(
             "Error code: 404 - {'error': {'message': 'model_not_found', 'code': 404}}"
         )

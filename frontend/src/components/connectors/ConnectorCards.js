@@ -75,7 +75,7 @@ export function CatalogCard({ spec, connecting, disconnected, onConnect }) {
   else if (disconnected) state = 'disconnected';
 
   const label = state === 'connected' && count > 1 ? `${count} connected` : undefined;
-  const ctaLabel =
+  const ctaLabel = spec.auth_type === AUTH.LEDGER ? 'Connect in close' :
     spec.auth_type === AUTH.FILE_UPLOAD
       ? count > 0 ? 'Upload another' : 'Upload a file'
       : count > 0 ? 'Add another' : disconnected ? 'Reconnect' : 'Connect';
@@ -97,7 +97,7 @@ export function CatalogCard({ spec, connecting, disconnected, onConnect }) {
       </div>
       <div className="mt-auto pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
         <span className="text-[11px] text-slate-400">
-          {planned ? 'On the roadmap — not yet available' : spec.auth_type === AUTH.OAUTH2 ? 'Secure sign-in with provider' : spec.auth_type === AUTH.FILE_UPLOAD ? 'CSV or Excel' : 'Host & credentials'}
+          {planned ? 'On the roadmap — not yet available' : spec.auth_type === AUTH.LEDGER ? 'Set up from Monthly close' : spec.auth_type === AUTH.OAUTH2 ? 'Secure sign-in with provider' : spec.auth_type === AUTH.FILE_UPLOAD ? 'CSV or Excel' : 'Host & credentials'}
         </span>
         {!planned && (
           <button

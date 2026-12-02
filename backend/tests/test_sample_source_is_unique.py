@@ -36,7 +36,7 @@ def test_calling_it_twice_creates_one_source(db_session, make_org_owner):
     assert len(_sample_sources(db_session, user.org_id)) == 1
     datasets = db_session.query(models.Dataset).filter(
         models.Dataset.data_source_id == first.id).all()
-    assert len(datasets) == 3, "the three sample tables, once each"
+    assert len(datasets) == 4, "the four sample tables, once each"
 
 
 def test_the_database_refuses_a_second_sample_source(db_session, make_org_owner):
@@ -102,6 +102,6 @@ def test_concurrent_callers_still_end_up_with_one(make_org_owner):
             .all()
         )
         names = sorted(d.physical_name for d in rows)
-        assert names == ["budgets", "sample_sales_orders", "transactions"]
+        assert names == ["budgets", "headcount", "sample_sales_orders", "transactions"]
     finally:
         db.close()

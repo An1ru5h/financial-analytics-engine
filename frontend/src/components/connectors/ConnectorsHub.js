@@ -73,6 +73,7 @@ export default function ConnectorsHub({
   onDataChanged,
   oauthResult,
   onOAuthResultHandled,
+  onOpenClose,
 }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -219,6 +220,10 @@ export default function ConnectorsHub({
 
   const openFlow = (spec, mode = 'connect', connection = null) => {
     if (!spec) return;
+    if (spec.auth_type === AUTH.LEDGER) {
+      if (onOpenClose) onOpenClose();
+      return;
+    }
     setFlow({ spec, mode, connection, key: Date.now() });
   };
 

@@ -37,6 +37,10 @@ const LOGOS = {
   snowflake: (size) => <SnowflakeLogo size={size} />,
   xero: (size) => <Monogram text="X" color="#13B5EA" size={size} />,
   netsuite: (size) => <Monogram text="NS" color="#1A4F7A" size={size} />,
+  sage_intacct: (size) => <Monogram text="SI" color="#00A651" size={size} />,
+  business_central: (size) => <Monogram text="BC" color="#0B6A62" size={size} />,
+  sap_business_one: (size) => <Monogram text="B1" color="#0070F2" size={size} />,
+  sap_s4hana: (size) => <Monogram text="S4" color="#0A3B85" size={size} />,
 };
 
 export default function ConnectorLogo({ connectorId, size = 24 }) {

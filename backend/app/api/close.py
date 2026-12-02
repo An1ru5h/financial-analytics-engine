@@ -45,7 +45,8 @@ from app.workflows import activity
 
 router = APIRouter(prefix="/api/close", tags=["close"])
 
-LEDGER_KINDS = ("quickbooks", "netsuite", "xero", "ledger_file")
+LEDGER_KINDS = ("quickbooks", "netsuite", "xero", "ledger_file", "sage_intacct", "business_central",
+                "sap_business_one", "sap_s4hana")
 
 
 class PeriodCreate(BaseModel):
@@ -604,6 +605,111 @@ def connect_netsuite(body: NetSuiteCreate, db: Session = Depends(get_db),
     _record_source(db, user, src, f"Connected NetSuite account {config['account_id']} (read-only).")
     db.commit()
     return {"id": src.id, "name": src.name, "kind": src.kind, "status": src.status, "message": result.message}
+
+
+_ID = r"^[A-Za-z0-9_.\-]{1,80}$"
+_GUID = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+_FY = Field(1, ge=1, le=12)
+
+
+class SageIntacctCreate(BaseModel):
+    name: str = Field("Sage Intacct", max_length=100)
+    sender_id: str = Field(..., pattern=_ID)
+    sender_password: str = Field(..., min_length=1, max_length=200)
+    company_id: str = Field(..., pattern=_ID)
+    user_id: str = Field(..., pattern=_ID)
+    user_password: str = Field(..., min_length=1, max_length=200)
+    entity_id: Optional[str] = Field(None, pattern=_ID)
+    fiscal_year_start_month: int = _FY
+
+
+class BusinessCentralCreate(BaseModel):
+    name: str = Field("Business Central", max_length=100)
+    tenant_id: str = Field(..., pattern=r"^[A-Za-z0-9.\-]{3,100}$")
+    client_id: str = Field(..., pattern=_GUID)
+    client_secret: str = Field(..., min_length=10, max_length=200)
+    environment: str = Field("Production", pattern=r"^[A-Za-z0-9_\-]{1,50}$")
+    company_id: str = Field(..., pattern=_GUID)
+    fiscal_year_start_month: int = _FY
+
+
+class SapBusinessOneCreate(BaseModel):
+    name: str = Field("SAP Business One", max_length=100)
+    service_layer_url: str = Field(..., max_length=300)
+    company_db: str = Field(..., pattern=_ID)
+    username: str = Field(..., min_length=1, max_length=100)
+    password: str = Field(..., min_length=1, max_length=200)
+
+
+class SapS4HanaCreate(BaseModel):
+    name: str = Field("SAP S/4HANA", max_length=100)
+    host_url: str = Field(..., max_length=300)
+    username: str = Field(..., min_length=1, max_length=100)
+    password: str = Field(..., min_length=1, max_length=200)
+    company_code: str = Field(..., pattern=r"^[A-Za-z0-9]{1,4}$")
+    chart_of_accounts: str = Field("YCOA", pattern=r"^[A-Za-z0-9]{1,4}$")
+    ledger: str = Field("0L", pattern=r"^[A-Za-z0-9]{1,2}$")
+    fiscal_year_start_month: int = _FY
+
+
+# kind -> (label, request fields stored encrypted, how the saved connection describes itself)
+_ERP = {
+    "sage_intacct": ("Sage Intacct", ("sender_password", "user_password"), lambda c: f"company {c['company_id']}"),
+    "business_central": ("Business Central", ("client_secret",), lambda c: f"environment {c['environment']}"),
+    "sap_business_one": ("SAP Business One", ("password",), lambda c: f"company {c['company_db']}"),
+    "sap_s4hana": ("SAP S/4HANA", ("password",), lambda c: f"company code {c['company_code']}"),
+}
+
+
+def _connect_erp(kind: str, body: BaseModel, db: Session, user: models.User) -> dict:
+    """Test an ERP connection before keeping it. Secrets are encrypted at rest
+    and never returned; everything else is kept as plain config."""
+    from app.connectors.erp_common import ErpError
+    from app.connectors.factory import ERP_BUILDERS
+
+    label, secret_keys, describe = _ERP[kind]
+    data = body.model_dump() if hasattr(body, "model_dump") else body.dict()
+    name = (data.pop("name") or "").strip() or label
+    secrets_ = {k: data.pop(k) for k in secret_keys}
+    config = {k: (v.strip() if isinstance(v, str) else v) for k, v in data.items()}
+    src = models.DataSource(org_id=user.org_id, name=name, kind=kind, config_json=config,
+                            secret_ciphertext=encrypt(json.dumps(secrets_)), status="unverified")
+    try:
+        result = ERP_BUILDERS[kind](src).test_connection()
+    except ErpError as e:
+        raise HTTPException(status_code=400, detail=f"Couldn't connect to {label}: {redact_secrets(str(e))}")
+    if not result.ok:
+        raise HTTPException(status_code=400, detail=f"Couldn't connect to {label}: {redact_secrets(result.message)}")
+    src.status, src.status_detail, src.last_tested_at = "connected", result.message, datetime.utcnow()
+    db.add(src)
+    db.flush()
+    _record_source(db, user, src, f"Connected {label} {describe(config)} (read-only).")
+    db.commit()
+    return {"id": src.id, "name": src.name, "kind": src.kind, "status": src.status, "message": result.message}
+
+
+@router.post("/ledgers/sage-intacct")
+def connect_sage_intacct(body: SageIntacctCreate, db: Session = Depends(get_db),
+                         user: models.User = Depends(get_current_user)):
+    return _connect_erp("sage_intacct", body, db, user)
+
+
+@router.post("/ledgers/business-central")
+def connect_business_central(body: BusinessCentralCreate, db: Session = Depends(get_db),
+                             user: models.User = Depends(get_current_user)):
+    return _connect_erp("business_central", body, db, user)
+
+
+@router.post("/ledgers/sap-business-one")
+def connect_sap_business_one(body: SapBusinessOneCreate, db: Session = Depends(get_db),
+                             user: models.User = Depends(get_current_user)):
+    return _connect_erp("sap_business_one", body, db, user)
+
+
+@router.post("/ledgers/sap-s4hana")
+def connect_sap_s4hana(body: SapS4HanaCreate, db: Session = Depends(get_db),
+                       user: models.User = Depends(get_current_user)):
+    return _connect_erp("sap_s4hana", body, db, user)
 
 
 # --- close controls ------------------------------------------------------------------------

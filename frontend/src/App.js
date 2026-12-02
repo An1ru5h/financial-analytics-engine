@@ -1240,6 +1240,7 @@ function App() {
               onRequestSignIn={() => setIsAuthModalOpen(true)}
               oauthResult={oauthResult}
               onOAuthResultHandled={() => setOauthResult(null)}
+              onOpenClose={() => handleOpenView('close')}
               onNavigateToChat={(prompt, datasetId) => {
                 setCurrentView('chat');
                 if (datasetId) setSelectedDatasetId(datasetId);

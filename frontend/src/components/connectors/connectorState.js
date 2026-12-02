@@ -74,6 +74,7 @@ export const AUTH = {
   FILE_UPLOAD: 'file_upload',
   BUILT_IN: 'built_in',
   WEBHOOK: 'webhook',
+  LEDGER: 'ledger',
 };
 
 /** State of one saved connection, accounting for an in-flight action on it. */
@@ -135,6 +136,12 @@ export function connectionSubtitle(conn) {
       return 'Built-in demo dataset';
     case 'slack':
       return conn.webhook_hint || 'Incoming webhook';
+    case 'netsuite':
+    case 'sage_intacct':
+    case 'business_central':
+    case 'sap_business_one':
+    case 'sap_s4hana':
+      return 'Ledger for the monthly close';
     default:
       return conn.kind;
   }

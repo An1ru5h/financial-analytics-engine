@@ -49,6 +49,7 @@ const DatabaseInterface = ({
   authReady = true,
   onRequestSignIn,
   onNavigateToChat,
+  onOpenClose,
   onDataChanged,
   // Incremented by App's activity poll whenever a scheduled sync replaces
   // rows, so the preview below refetches instead of showing the last sync's.
@@ -406,6 +407,7 @@ const DatabaseInterface = ({
                 if (onDataChanged) onDataChanged();
               }}
               oauthResult={oauthResult}
+              onOpenClose={onOpenClose}
               onOAuthResultHandled={onOAuthResultHandled}
             />
           )}

@@ -54,7 +54,8 @@ from app.workflows import activity
 
 router = APIRouter(prefix="/api/consolidation", tags=["consolidation"])
 
-LEDGER_KINDS = ("quickbooks", "netsuite", "xero", "ledger_file")
+LEDGER_KINDS = ("quickbooks", "netsuite", "xero", "ledger_file", "sage_intacct", "business_central",
+                "sap_business_one", "sap_s4hana")
 Currency = Field(..., pattern=r"^[A-Z]{3}$")
 
 

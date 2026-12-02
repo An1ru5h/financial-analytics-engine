@@ -30,6 +30,9 @@ CREDENTIALS, OAUTH2, FILE_UPLOAD, BUILT_IN, WEBHOOK, NONE = (
     "webhook",
     "none",
 )
+# Ledger ERPs are connected from the Monthly close screen, which tests the
+# connection and asks for the company/entity to close.
+LEDGER = "ledger"
 
 # What a connection is for. "data" connections hold numbers Sidwell reads;
 # "action" connections are places Sidwell can send results (with approval).
@@ -279,6 +282,70 @@ CATALOG: Tuple[ConnectorSpec, ...] = (
         auth_type=NONE,
         status="planned",
         planned_note="Needs token-based authentication set up per NetSuite account and a SuiteQL connector.",
+    ),
+    ConnectorSpec(
+        id="sage_intacct",
+        name="Sage Intacct",
+        category="accounting",
+        description="Chart of accounts and posted GL detail from Sage Intacct, per entity, for the month-end close.",
+        auth_type=LEDGER,
+        kinds=("sage_intacct",),
+        permissions=(
+            "Read the chart of accounts (GLACCOUNT)",
+            "Read posted general ledger detail (GLDETAIL) for the periods you close",
+            "Read-only: Sidwell cannot create, edit or delete anything in Intacct",
+        ),
+        capabilities=(CAP_TABLES,),
+        provides=_DATA_PROVIDES + ("analysis.trial_balance_check",),
+        security_note="Uses a Web Services user with read-only GL permissions. Passwords are encrypted at rest and never shown again.",
+    ),
+    ConnectorSpec(
+        id="business_central",
+        name="Dynamics 365 Business Central",
+        category="accounting",
+        description="Chart of accounts and general ledger entries from Business Central online, per company.",
+        auth_type=LEDGER,
+        kinds=("business_central",),
+        permissions=(
+            "Read the chart of accounts",
+            "Read general ledger entries for the periods you close",
+            "Sidwell only sends read requests; give the app the D365 READ permission set in Business Central",
+        ),
+        capabilities=(CAP_TABLES,),
+        provides=_DATA_PROVIDES + ("analysis.trial_balance_check",),
+        security_note="Signs in as a Microsoft Entra app you register; the client secret is encrypted at rest. Remove the app in Business Central to revoke access.",
+    ),
+    ConnectorSpec(
+        id="sap_business_one",
+        name="SAP Business One",
+        category="accounting",
+        description="Chart of accounts and journal entries from SAP Business One through its Service Layer.",
+        auth_type=LEDGER,
+        kinds=("sap_business_one",),
+        permissions=(
+            "Read the chart of accounts and current account balances",
+            "Read journal entries for the periods you close",
+            "Read-only: give the B1 user read-only authorisations",
+        ),
+        capabilities=(CAP_TABLES,),
+        provides=_DATA_PROVIDES + ("analysis.trial_balance_check",),
+        security_note="HTTPS only, with a valid certificate. The password is encrypted at rest.",
+    ),
+    ConnectorSpec(
+        id="sap_s4hana",
+        name="SAP S/4HANA",
+        category="accounting",
+        description="GL accounts and universal-journal line items for one company code from SAP S/4HANA.",
+        auth_type=LEDGER,
+        kinds=("sap_s4hana",),
+        permissions=(
+            "Read GL accounts and their names",
+            "Read journal entry line items for one company code and ledger",
+            "Read-only: uses SAP's released read APIs through a communication user",
+        ),
+        capabilities=(CAP_TABLES,),
+        provides=_DATA_PROVIDES + ("analysis.trial_balance_check",),
+        security_note="HTTPS only. The communication user's password is encrypted at rest.",
     ),
     ConnectorSpec(
         id="plaid",

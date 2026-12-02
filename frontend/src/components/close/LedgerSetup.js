@@ -3,14 +3,78 @@ import { API_ENDPOINTS, apiFetch } from '../../config/api';
 import { UploadDialog } from './InputsPanel';
 import { fmtWhen, monthLabel } from './format';
 
-const NETSUITE_FIELDS = [
-  ['account_id', 'Account ID', 'e.g. 1234567 or 1234567_SB1', 'text', true],
-  ['consumer_key', 'Consumer key', 'From the integration record', 'password', true],
-  ['consumer_secret', 'Consumer secret', '', 'password', true],
-  ['token_id', 'Token ID', 'From the access token for a read-only role', 'password', true],
-  ['token_secret', 'Token secret', '', 'password', true],
-  ['subsidiary_id', 'Subsidiary ID (optional)', 'Close one subsidiary of a OneWorld account', 'text', false],
-];
+const FY_FIELD = ['fiscal_year_start_month', 'Fiscal year starts in month', '1 = January', 'number', false];
+
+// [key, label, hint, input type, required]
+const ERPS = {
+  netsuite: {
+    name: 'NetSuite',
+    endpoint: () => API_ENDPOINTS.closeNetsuite,
+    intro: 'Read-only, with token-based authentication. In NetSuite, an administrator creates an integration record (Token-based Authentication on, consumer key and secret) and an access token for a role that can log in with access tokens, use REST web services and SuiteAnalytics, and view accounts and transactions.',
+    fields: [
+      ['account_id', 'Account ID', 'e.g. 1234567 or 1234567_SB1', 'text', true],
+      ['consumer_key', 'Consumer key', 'From the integration record', 'password', true],
+      ['consumer_secret', 'Consumer secret', '', 'password', true],
+      ['token_id', 'Token ID', 'From the access token for a read-only role', 'password', true],
+      ['token_secret', 'Token secret', '', 'password', true],
+      ['subsidiary_id', 'Subsidiary ID (optional)', 'Close one subsidiary of a OneWorld account', 'text', false],
+    ],
+  },
+  sage_intacct: {
+    name: 'Sage Intacct',
+    endpoint: () => API_ENDPOINTS.closeErp('sage-intacct'),
+    intro: 'Read-only, over Intacct Web Services. Your Intacct administrator authorises the sender ID for your company and creates a Web Services user with read-only General Ledger permissions. For a multi-entity company, enter the entity to close.',
+    fields: [
+      ['sender_id', 'Web Services sender ID', '', 'text', true],
+      ['sender_password', 'Sender password', '', 'password', true],
+      ['company_id', 'Company ID', '', 'text', true],
+      ['user_id', 'Web Services user ID', '', 'text', true],
+      ['user_password', 'User password', '', 'password', true],
+      ['entity_id', 'Entity ID (optional)', 'Close one entity of a multi-entity company', 'text', false],
+      FY_FIELD,
+    ],
+  },
+  business_central: {
+    name: 'Business Central',
+    endpoint: () => API_ENDPOINTS.closeErp('business-central'),
+    intro: 'Business Central online. Register an app in Microsoft Entra ID with the Business Central API permission and admin consent, then add it on the "Microsoft Entra Applications" page in Business Central with the D365 READ permission set. Sidwell only sends read requests.',
+    fields: [
+      ['tenant_id', 'Tenant ID or domain', 'e.g. contoso.onmicrosoft.com', 'text', true],
+      ['client_id', 'Application (client) ID', '', 'text', true],
+      ['client_secret', 'Client secret', '', 'password', true],
+      ['environment', 'Environment', 'e.g. Production', 'text', true],
+      ['company_id', 'Company ID', 'The company’s GUID', 'text', true],
+      FY_FIELD,
+    ],
+    defaults: { environment: 'Production' },
+  },
+  sap_business_one: {
+    name: 'SAP Business One',
+    endpoint: () => API_ENDPOINTS.closeErp('sap-business-one'),
+    intro: 'Through the SAP Business One Service Layer. Use a B1 user with read-only authorisations for the chart of accounts and journal entries. The Service Layer must be reachable over HTTPS with a valid certificate.',
+    fields: [
+      ['service_layer_url', 'Service Layer address', 'https://b1.example.com:50000/b1s/v1', 'text', true],
+      ['company_db', 'Company database', 'e.g. SBODEMOUS', 'text', true],
+      ['username', 'User', '', 'text', true],
+      ['password', 'Password', '', 'password', true],
+    ],
+  },
+  sap_s4hana: {
+    name: 'SAP S/4HANA',
+    endpoint: () => API_ENDPOINTS.closeErp('sap-s4hana'),
+    intro: 'Through SAP’s released OData APIs for GL accounts and journal entry items. Your basis team creates a communication user that can read them. One connection closes one company code.',
+    fields: [
+      ['host_url', 'API host', 'https://my000000-api.s4hana.cloud.sap', 'text', true],
+      ['username', 'Communication user', '', 'text', true],
+      ['password', 'Password', '', 'password', true],
+      ['company_code', 'Company code', 'e.g. 1010', 'text', true],
+      ['chart_of_accounts', 'Chart of accounts', 'e.g. YCOA', 'text', false],
+      ['ledger', 'Ledger', 'e.g. 0L', 'text', false],
+      FY_FIELD,
+    ],
+    defaults: { chart_of_accounts: 'YCOA', ledger: '0L' },
+  },
+};
 
 function Field({ id, label, hint, type, value, onChange, required }) {
   return (
@@ -22,18 +86,23 @@ function Field({ id, label, hint, type, value, onChange, required }) {
   );
 }
 
-function NetSuiteForm({ onConnected, onCancel }) {
-  const [values, setValues] = useState({ name: 'NetSuite' });
+function ErpForm({ erp, onConnected, onCancel }) {
+  const cfg = ERPS[erp];
+  const [values, setValues] = useState({ name: cfg.name, ...(cfg.defaults || {}) });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const set = (k) => (v) => setValues((cur) => ({ ...cur, [k]: v }));
-  const ready = NETSUITE_FIELDS.every(([k, , , , req]) => !req || (values[k] || '').trim());
+  const ready = cfg.fields.every(([k, , , , req]) => !req || String(values[k] || '').trim());
   const connect = async (e) => {
     e.preventDefault();
     setBusy(true); setError(null);
     try {
-      const body = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, (v || '').trim() || null]));
-      const res = await apiFetch(API_ENDPOINTS.closeNetsuite, { method: 'POST', body });
+      const body = {};
+      cfg.fields.concat([['name', '', '', 'text']]).forEach(([k, , , type]) => {
+        const v = String(values[k] || '').trim();
+        if (v) body[k] = type === 'number' ? Number(v) : v;
+      });
+      const res = await apiFetch(cfg.endpoint(), { method: 'POST', body });
       onConnected(res);
     } catch (x) {
       setError(x.message);
@@ -43,16 +112,14 @@ function NetSuiteForm({ onConnected, onCancel }) {
   };
   return (
     <form onSubmit={connect} className="space-y-3">
+      <h3 className="text-sm font-semibold text-slate-900">Connect {cfg.name}</h3>
       <p className="text-xs text-slate-600 leading-relaxed">
-        Read-only, with token-based authentication. In NetSuite, an administrator creates an integration record
-        (Token-based Authentication on, consumer key and secret) and an access token for a role that can log in with
-        access tokens, use REST web services and SuiteAnalytics, and view accounts and transactions. Sidwell tests the
-        connection before saving it, and stores the credentials encrypted.
+        {cfg.intro} Sidwell tests the connection before saving it, and stores the credentials encrypted.
       </p>
-      <Field id="ns-name" label="Connection name" type="text" value={values.name || ''} onChange={set('name')} />
+      <Field id={`${erp}-name`} label="Connection name" type="text" value={values.name || ''} onChange={set('name')} />
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {NETSUITE_FIELDS.map(([k, label, hint, type, req]) => (
-          <Field key={k} id={`ns-${k}`} label={label} hint={hint} type={type} value={values[k] || ''} onChange={set(k)} required={req} />
+        {cfg.fields.map(([k, label, hint, type, req]) => (
+          <Field key={k} id={`${erp}-${k}`} label={label} hint={hint} type={type} value={values[k] || ''} onChange={set(k)} required={req} />
         ))}
       </div>
       {error && <p role="alert" className="text-sm rounded-lg px-3 py-2 bg-rose-50 border border-rose-200 text-rose-900">{error}</p>}
@@ -108,6 +175,10 @@ export default function LedgerSetup({ onReady, onOpenConnectors, onCancel }) {
   const options = [
     { id: 'files', title: 'Upload ledger exports', detail: 'Any ERP. A trial balance and the GL detail, as CSV or Excel. Start here for a side-by-side trial.', tag: 'Fastest' },
     { id: 'netsuite', title: 'Connect NetSuite', detail: 'Read-only, token-based authentication. Pulls accounts and posting lines by period.' },
+    { id: 'sage_intacct', title: 'Connect Sage Intacct', detail: 'Read-only Web Services user. Chart of accounts and GL detail, per entity.' },
+    { id: 'business_central', title: 'Connect Business Central', detail: 'Dynamics 365 Business Central online, through a Microsoft Entra app.' },
+    { id: 'sap_business_one', title: 'Connect SAP Business One', detail: 'Through the Service Layer, with a read-only B1 user.' },
+    { id: 'sap_s4hana', title: 'Connect SAP S/4HANA', detail: 'One company code, through SAP’s released OData read APIs.' },
     { id: 'quickbooks', title: 'Connect QuickBooks Online', detail: 'Sign in with Intuit from the Connectors page.' },
   ];
   return (
@@ -130,7 +201,7 @@ export default function LedgerSetup({ onReady, onOpenConnectors, onCancel }) {
           {onCancel && <button type="button" onClick={onCancel} className="text-sm font-semibold text-slate-600 hover:text-slate-900">Cancel</button>}
         </>
       )}
-      {mode === 'netsuite' && <NetSuiteForm onCancel={() => setMode(null)} onConnected={(res) => onReady(res.id)} />}
+      {ERPS[mode] && <ErpForm key={mode} erp={mode} onCancel={() => setMode(null)} onConnected={(res) => onReady(res.id)} />}
       {mode === 'files' && <FileLedgerForm onCancel={() => setMode(null)} onCreated={(res) => onReady(res.id)} />}
     </section>
   );

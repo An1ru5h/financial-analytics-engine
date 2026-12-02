@@ -3,6 +3,10 @@ from datetime import datetime
 
 from app.connectors.app_table_connector import AppTableConnector
 from app.connectors.base import SourceConnector
+from app.connectors.business_central_connector import BusinessCentralConnector
+from app.connectors.sage_intacct_connector import SageIntacctConnector
+from app.connectors.sap_business_one_connector import SapBusinessOneConnector
+from app.connectors.sap_s4hana_connector import SapS4HanaConnector
 from app.connectors.file_ledger import FileLedgerConnector
 from app.connectors.netsuite_connector import NetSuiteConnector
 from app.connectors.quickbooks_connector import QuickBooksConnector
@@ -37,6 +41,8 @@ def get_connector(data_source: "models.DataSource") -> SourceConnector:
         return FileLedgerConnector(data_source)
     if kind == "xero":
         return xero_connector(data_source)
+    if kind in ERP_BUILDERS:
+        return ERP_BUILDERS[kind](data_source)
 
     raise ValueError(f"Unsupported data source kind: {data_source.kind!r}")
 
@@ -86,6 +92,59 @@ def netsuite_connector(data_source: "models.DataSource") -> NetSuiteConnector:
         entity=data_source.name,
         currency=cfg.get("currency"),
     )
+
+
+def _creds(data_source: "models.DataSource") -> tuple:
+    secret = decrypt(data_source.secret_ciphertext)
+    return data_source.config_json or {}, (json.loads(secret) if secret else {})
+
+
+def sage_intacct_connector(data_source: "models.DataSource") -> SageIntacctConnector:
+    cfg, c = _creds(data_source)
+    return SageIntacctConnector(
+        sender_id=cfg.get("sender_id", ""), sender_password=c.get("sender_password", ""),
+        company_id=cfg.get("company_id", ""), user_id=cfg.get("user_id", ""), user_password=c.get("user_password", ""),
+        entity_id=cfg.get("entity_id"), fiscal_year_start_month=cfg.get("fiscal_year_start_month") or 1,
+        entity=data_source.name, currency=cfg.get("currency"),
+    )
+
+
+def business_central_connector(data_source: "models.DataSource") -> BusinessCentralConnector:
+    cfg, c = _creds(data_source)
+    return BusinessCentralConnector(
+        tenant_id=cfg.get("tenant_id", ""), client_id=cfg.get("client_id", ""), client_secret=c.get("client_secret", ""),
+        environment=cfg.get("environment", ""), company_id=cfg.get("company_id", ""),
+        fiscal_year_start_month=cfg.get("fiscal_year_start_month") or 1,
+        entity=data_source.name, currency=cfg.get("currency"),
+    )
+
+
+def sap_business_one_connector(data_source: "models.DataSource") -> SapBusinessOneConnector:
+    cfg, c = _creds(data_source)
+    return SapBusinessOneConnector(
+        service_layer_url=cfg.get("service_layer_url", ""), company_db=cfg.get("company_db", ""),
+        username=cfg.get("username", ""), password=c.get("password", ""),
+        entity=data_source.name, currency=cfg.get("currency"),
+    )
+
+
+def sap_s4hana_connector(data_source: "models.DataSource") -> SapS4HanaConnector:
+    cfg, c = _creds(data_source)
+    return SapS4HanaConnector(
+        host_url=cfg.get("host_url", ""), username=cfg.get("username", ""), password=c.get("password", ""),
+        company_code=cfg.get("company_code", ""), chart_of_accounts=cfg.get("chart_of_accounts") or "YCOA",
+        ledger=cfg.get("ledger") or "0L", language=cfg.get("language") or "EN",
+        fiscal_year_start_month=cfg.get("fiscal_year_start_month") or 1,
+        entity=data_source.name, currency=cfg.get("currency"),
+    )
+
+
+ERP_BUILDERS = {
+    "sage_intacct": sage_intacct_connector,
+    "business_central": business_central_connector,
+    "sap_business_one": sap_business_one_connector,
+    "sap_s4hana": sap_s4hana_connector,
+}
 
 
 def connector_from_params(kind: str, config: dict, password: str | None) -> SourceConnector:

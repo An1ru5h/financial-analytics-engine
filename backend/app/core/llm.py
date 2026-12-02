@@ -129,8 +129,15 @@ def _classify(exc: Exception) -> tuple:
     if status == 404 or name == "NotFoundError":
         return "model_unavailable", ("The provider does not offer the configured model. Check "
                                      "LLM_PLANNER_MODEL and LLM_EXPLAINER_MODEL.")
+    if status == 402:
+        # 402 is the one code that means exactly "pay": retrying cannot clear
+        # it, so it must not be reported as a transient condition. Kept above
+        # the 429 branch, which is genuinely "come back later".
+        return "insufficient_credit", ("The provider has refused the request for payment: the "
+                                       "account is out of credit. Add credit to the provider "
+                                       "account -- retrying will not clear this.")
     if status == 429 or name == "RateLimitError":
-        return "rate_limited", "The provider is rate-limiting or the account is out of credit."
+        return "rate_limited", "The provider is rate-limiting. Retrying later should clear it."
     if name in ("APIConnectionError", "APITimeoutError") or status is None:
         return "unreachable", "Could not reach the provider: network, DNS, or the endpoint is down."
     return "error", f"The provider returned an unexpected error (HTTP {status})."
@@ -149,7 +156,14 @@ def _run_check() -> Dict[str, Any]:
         client.chat.completions.create(
             model=model,
             messages=[{"role": "user", "content": "ok"}],
-            max_tokens=1,
+            # Reserve what a real answer reserves, not one token. A provider
+            # that prices a request against its whole output budget -- as
+            # OpenRouter does -- will refuse an explanation for want of
+            # credit while happily serving a 1-token probe, so the old check
+            # reported "ok" on an account that could not answer a single
+            # question. It is a ceiling, not a target: the reply is still a
+            # word long, so this costs no more than before.
+            max_tokens=settings.LLM_EXPLAINER_MAX_TOKENS,
             timeout=settings.LLM_VERIFY_TIMEOUT_SECONDS,
         )
         return {"status": "ok", "detail": None, "checked_at": time.time(), "model": model}
@@ -243,7 +257,10 @@ def stream_text(
         model=model or EXPLAINER_MODEL,
         messages=messages,
         stream=True,
-        **kwargs,
+        # Same reason as the planner call: an unbounded request is priced
+        # against the model's entire output budget. A caller that needs a
+        # different ceiling passes its own max_tokens.
+        **{"max_tokens": settings.LLM_EXPLAINER_MAX_TOKENS, **kwargs},
     )
     for chunk in stream:
         # A provider may send chunks carrying only role or usage metadata, and

@@ -7,6 +7,7 @@ import time
 import uuid
 from dotenv import load_dotenv
 from app.core import llm
+from app.core.config import settings
 from typing import Optional
 from sqlalchemy.orm import Session
 
@@ -192,6 +193,11 @@ Rules:
                 {"role": "user", "content": question},
             ],
             response_format=FinancialAnalysisPlan,
+            # The plan is a small structured object. Without an explicit
+            # ceiling the provider reserves the model's whole output budget
+            # and charges the request against it, which fails with 402 on a
+            # nearly-spent account for output that would never be produced.
+            max_tokens=settings.LLM_PLANNER_MAX_TOKENS,
         )
         return response.choices[0].message.parsed
 

@@ -488,3 +488,25 @@ def test_stages_arrive_before_the_prose_they_describe(client, fake_model):
         if e["type"] == "stage" and e["key"] in ("routing", "resolving", "planning", "querying")
     )
     assert last_pre_prose_stage < first_token
+
+
+def test_a_dataset_the_org_no_longer_has_is_recoverable(client, fake_model):
+    """A stale dataset id must not dead-end the conversation.
+
+    A client can hold a dataset id the workspace no longer has -- deleted, or
+    carried over from another organisation. This used to come back as a bare
+    "Dataset 1 not found for this organization", with no code to act on and
+    retry marked false, so the conversation was stuck for good: every send
+    repeated the same dead id. The error now names the condition so the client
+    can drop its selection, and says it is worth retrying once it has.
+    """
+    status, events = collect(client, dataset_id=987654)
+    assert status == 200
+
+    errors = [e for e in events if e["type"] == "error"]
+    assert errors, types_of(events)
+    assert errors[0]["code"] == "dataset_not_found"
+    assert errors[0]["retryable"] is True
+    assert "no longer available" in errors[0]["message"]
+    # The raw internal phrasing is not what the reader sees.
+    assert "not found for this organization" not in errors[0]["message"]

@@ -653,6 +653,12 @@ function App() {
           scheduleFlush();
           break;
         case 'error':
+          // A dataset this client still remembers but the workspace no
+          // longer has (deleted, or carried over from another org). Dropping
+          // the selection here is what makes "Try again" able to succeed:
+          // without it the retry sends the same dead id and fails the same
+          // way, which left the conversation permanently stuck.
+          if (event.code === 'dataset_not_found') setSelectedDatasetId(null);
           draft.error = {
             message: event.message || 'Something went wrong.',
             retryable: event.retryable !== false,
@@ -712,7 +718,10 @@ function App() {
             message: fallbackErr.isNetworkError
               ? fallbackErr.message
               : `Sorry, I couldn't complete that request: ${fallbackErr.message}`,
-            retryable: true,
+            // 402 means the AI provider account is out of credit. Offering
+            // "Try again" for it sends the reader round a loop that cannot
+            // end, so the button is withheld for that one status.
+            retryable: fallbackErr.status !== 402,
           };
         }
       } else {

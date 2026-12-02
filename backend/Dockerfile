@@ -11,8 +11,12 @@ ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
-COPY requirements.txt .
-RUN pip wheel --wheel-dir /wheels -r requirements.txt
+COPY requirements.txt constraints.txt ./
+# -c pins the resolved versions to the set the suite is green against. The CI
+# job already does this; without it here, the image that actually serves
+# production resolves whatever requirements.txt's upper bounds allow on build
+# day, so a green CI run says nothing about what shipped.
+RUN pip wheel --wheel-dir /wheels -r requirements.txt -c constraints.txt
 
 # --- runtime ---------------------------------------------------------------------
 FROM python:3.11-slim

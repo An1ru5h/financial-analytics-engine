@@ -177,8 +177,6 @@ export default function LedgerSetup({ onReady, onOpenConnectors, onCancel }) {
     { id: 'netsuite', title: 'Connect NetSuite', detail: 'Read-only, token-based authentication. Pulls accounts and posting lines by period.' },
     { id: 'sage_intacct', title: 'Connect Sage Intacct', detail: 'Read-only Web Services user. Chart of accounts and GL detail, per entity.' },
     { id: 'business_central', title: 'Connect Business Central', detail: 'Dynamics 365 Business Central online, through a Microsoft Entra app.' },
-    { id: 'sap_business_one', title: 'Connect SAP Business One', detail: 'Through the Service Layer, with a read-only B1 user.' },
-    { id: 'sap_s4hana', title: 'Connect SAP S/4HANA', detail: 'One company code, through SAP’s released OData read APIs.' },
     { id: 'quickbooks', title: 'Connect QuickBooks Online', detail: 'Sign in with Intuit from the Connectors page.' },
   ];
   return (

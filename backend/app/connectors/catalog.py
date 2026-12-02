@@ -322,6 +322,8 @@ CATALOG: Tuple[ConnectorSpec, ...] = (
         description="Chart of accounts and journal entries from SAP Business One through its Service Layer.",
         auth_type=LEDGER,
         kinds=("sap_business_one",),
+        status="planned",
+        planned_note="Built but hidden until it is verified against a live SAP system.",
         permissions=(
             "Read the chart of accounts and current account balances",
             "Read journal entries for the periods you close",
@@ -338,6 +340,8 @@ CATALOG: Tuple[ConnectorSpec, ...] = (
         description="GL accounts and universal-journal line items for one company code from SAP S/4HANA.",
         auth_type=LEDGER,
         kinds=("sap_s4hana",),
+        status="planned",
+        planned_note="Built but hidden until it is verified against a live SAP system.",
         permissions=(
             "Read GL accounts and their names",
             "Read journal entry line items for one company code and ledger",

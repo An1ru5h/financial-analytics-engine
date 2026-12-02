@@ -320,5 +320,7 @@ def test_the_catalog_lists_the_new_erps_as_ledger_connectors(make_org_owner, aut
     from app.connectors.catalog import CATALOG
 
     specs = {s.id: s for s in CATALOG}
-    for sid in ("sage_intacct", "business_central", "sap_business_one", "sap_s4hana"):
+    for sid in ("sage_intacct", "business_central"):
         assert specs[sid].auth_type == "ledger" and specs[sid].status == "available"
+    for sid in ("sap_business_one", "sap_s4hana"):  # masked until verified
+        assert specs[sid].status == "planned"

@@ -84,6 +84,21 @@ def _system_prompt(executor, profile: dict) -> str:
     dates = executor.date_fields()
     lines += [
         "",
+        "FINANCIAL VOCABULARY — map these to the correct analysis:",
+        "- 'over budget' / 'overrun' / 'unfavorable' / 'above plan' → analysis='variance'",
+        "- 'under budget' / 'favorable' / 'below plan' → analysis='variance'",
+        "- 'explain the spike' / 'what drove' / 'why is X up/down' → analysis='variance'",
+        "- 'tracking to plan' / 'vs budget' / 'vs plan' / 'vs target' → analysis='variance'",
+        "- 'trend' / 'over time' / 'monthly' / 'trajectory' → analysis='trend', set date_field",
+        "- 'YoY' / 'year over year' / 'vs last year' / 'prior year' → analysis='breakdown' or 'trend'",
+        "- 'top N' / 'biggest' / 'rank' → analysis='ranking' with limit=N",
+        "- 'waterfall' / 'bridge' → analysis='waterfall'",
+        "- 'anomalies' / 'missing' / 'audit' → analysis='completeness'",
+        "",
+        "FOLLOW-UP RESOLUTION — if the question uses 'it', 'that', 'those', 'same', 'also',",
+        "'and what about', resolve the implied subject from the prior user turn in the conversation.",
+        "Example: prior='Engineering Cloud in February' + current='what about EMEA?' → filter region=EMEA, same analysis.",
+        "",
         "Rules:",
         f"- `measure` must be one of: {', '.join(measures)} or \"count\".",
         f"- `group_by` entries must be dimension fields: {', '.join(dims) or '(none)'}.",
@@ -134,7 +149,7 @@ PLANNER_ATTEMPTS = 2
 
 
 def generate_plan(
-    executor, question: str, events: EventSink = NULL
+    executor, question: str, events: EventSink = NULL, history: list = []
 ) -> tuple[AnalysisPlan, bool]:
     """Returns (plan, used_fallback). `used_fallback` is True when the LLM
     planner failed and a keyword heuristic was used instead — callers should
@@ -164,12 +179,13 @@ def generate_plan(
     started = time.perf_counter()
     for attempt in range(1, PLANNER_ATTEMPTS + 1):
         try:
+            messages = [{"role": "system", "content": system_prompt}]
+            for h in history:
+                messages.append({"role": h["role"], "content": h["content"]})
+            messages.append({"role": "user", "content": question})
             completion = client.beta.chat.completions.parse(
                 model=PLANNER_MODEL,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": question},
-                ],
+                messages=messages,
                 response_format=AnalysisPlan,
             )
             plan = completion.choices[0].message.parsed

@@ -62,9 +62,18 @@ if settings.CREATE_TABLES_ON_START:
 
 if settings.SEED_SAMPLE_DATA:
     # Auto-seed the sample financial dataset if empty.
+    # Set FORCE_RESEED=1 to wipe existing rows and re-seed (activates new seed data).
     try:
         with SessionLocal() as db_init:
-            if db_init.query(models.Transaction).first() is None:
+            force = os.getenv("FORCE_RESEED", "").strip() in ("1", "true", "yes")
+            if force:
+                logger.info("FORCE_RESEED=1: clearing sample data tables before re-seed")
+                from app.db import models as _m
+                db_init.query(_m.Headcount).delete()
+                db_init.query(_m.Budget).delete()
+                db_init.query(_m.Transaction).delete()
+                db_init.commit()
+            if force or db_init.query(models.Transaction).first() is None:
                 import sys
 
                 backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

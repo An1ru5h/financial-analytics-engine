@@ -58,22 +58,25 @@ class Orchestrator:
     # Public entry
     # ------------------------------------------------------------------
     def execute_and_explain(
-        self, question: str, dataset_ctx: Optional[DatasetContext] = None
+        self,
+        question: str,
+        dataset_ctx: Optional[DatasetContext] = None,
+        history: Optional[list] = None,
     ) -> dict:
         if dataset_ctx is None or dataset_ctx.is_legacy_financial:
-            return self._run_legacy(question, dataset_ctx)
-        return self._run_generic(question, dataset_ctx)
+            return self._run_legacy(question, dataset_ctx, history=history or [])
+        return self._run_generic(question, dataset_ctx, history=history or [])
 
     # ------------------------------------------------------------------
     # Generic, schema-agnostic path (real connected sources)
     # ------------------------------------------------------------------
-    def _run_generic(self, question: str, ctx: DatasetContext) -> dict:
+    def _run_generic(self, question: str, ctx: DatasetContext, history: list = []) -> dict:
         executor = QueryExecutor(
             dataset=ctx.dataset,
             connector=ctx.connector,
             data_source_name=ctx.data_source.name,
         )
-        plan, used_fallback = generate_plan(executor, question, events=self.events)
+        plan, used_fallback = generate_plan(executor, question, events=self.events, history=history)
         fallback_note = (
             " (This answer used a simplified keyword-based interpretation of "
             "your question. Please double-check it against the data below.)"
@@ -161,47 +164,50 @@ class Orchestrator:
             return "no transactions loaded yet"
         return f"{row[0].isoformat()} to {row[1].isoformat()}"
 
-    def generate_query_plan(self, question: str) -> FinancialAnalysisPlan:
-        response = client.beta.chat.completions.parse(
-            model=llm.PLANNER_MODEL,
-            messages=[
-                {
-                    "role": "system",
-                    "content": f"""You are an enterprise financial query planner for Sidwell.
-Current Context: The active fiscal year is 2026. Transactional data actually available covers {self._sample_date_range()}.
+    def generate_query_plan(self, question: str, history: list = []) -> FinancialAnalysisPlan:
+        system_content = f"""You are an enterprise financial query planner for Sidwell.
+Current context: fiscal year 2026. Data available: {self._sample_date_range()}.
 
 Translate the user's question into a structured FinancialAnalysisPlan.
 
-Rules:
-- Valid metrics: revenue, expenses, budget, margin, spend. If the question isn't
-  actually about one of these (e.g. off-topic, or asks about a concept this
-  dataset doesn't have), leave metric null — do not guess.
+FINANCIAL VOCABULARY — map these to the correct analysis:
+- "over budget" / "overrun" / "unfavorable variance" / "above plan" → analysis=variance, comparison=budget
+- "under budget" / "favorable" / "below plan" → analysis=variance, comparison=budget
+- "explain the spike" / "what drove" / "why is X up/down" → analysis=variance or driver_analysis
+- "tracking to plan" / "how are we doing vs budget" → analysis=variance, comparison=budget
+- "trend" / "over time" / "monthly" / "trajectory" / "run rate" → analysis=trend, group_by=['month']
+- "top N" / "biggest" / "largest" / "rank" → analysis=ranking
+- "bridge" / "waterfall" / "walk from budget to actual" → analysis=waterfall, comparison=budget
+- "anomalies" / "missing" / "unposted" / "audit" → analysis=completeness
+- "YoY" / "year over year" / "vs last year" / "prior year" → analysis=growth, comparison=previous_period
+
+FOLLOW-UP RESOLUTION — if the question is a follow-up (uses "it", "that", "those", "same", "also", "and what about"):
+- Resolve pronouns and implicit dimensions from the prior user turn shown in the conversation history.
+- Example: prior question was "Engineering Cloud spend in February" → "what about EMEA?" means same analysis but region=EMEA.
+
+RULES:
+- Valid metrics: revenue, expenses, budget, margin, spend. Leave null if off-topic.
 - Valid analyses: total, variance, growth, trend, ranking, driver_analysis, waterfall, bridge, completeness, anomalies, audit.
 - Valid comparisons: budget, previous_period, none.
 - Valid group_by dimensions: department, category, region, vendor, account.
-- Filters: ONLY create filters when a specific entity is requested (e.g. department='Marketing' or region='US'). Do NOT add filters with empty or null values. Use the entity name exactly as the user wrote it — do not normalize or guess a different one.
-- When the user asks 'by department' or 'breakdown by category', use group_by, NOT filters.
-- When the user asks for a 'trend' or 'monthly trend' or 'spending over time', set analysis='trend' and group_by=['month'].
-- If the user asks about a 'waterfall' or 'bridge' or walk from budget to actuals, set analysis='waterfall', metric='expenses' (or 'revenue' if they say so), comparison='budget', and set appropriate group_by (default to ['department']).
-- If the user asks about 'missing data', 'unposted entries', 'anomalies', or 'risks', set analysis='completeness', comparison='budget', and set appropriate group_by (default to ['department']).
-- If the user asks about variance or why expenses are over budget, set analysis='variance', comparison='budget', and set appropriate group_by (default to ['department']).
-- Only set `period` when the user asks for a specific timeframe; use ISO dates
-  (YYYY-MM-DD) within the available range shown above. Otherwise leave it null
-  — do not default to any particular window.
-""",
-                },
-                {"role": "user", "content": question},
-            ],
+- Filters: ONLY when a specific entity is named. Do NOT add empty filters.
+- "by department" / "breakdown by category" → group_by, NOT filters.
+- Only set `period` when a specific timeframe is requested; use ISO dates within the range above.
+"""
+        messages = [{"role": "system", "content": system_content}]
+        for h in history:
+            messages.append({"role": h["role"], "content": h["content"]})
+        messages.append({"role": "user", "content": question})
+
+        response = client.beta.chat.completions.parse(
+            model=llm.PLANNER_MODEL,
+            messages=messages,
             response_format=FinancialAnalysisPlan,
-            # The plan is a small structured object. Without an explicit
-            # ceiling the provider reserves the model's whole output budget
-            # and charges the request against it, which fails with 402 on a
-            # nearly-spent account for output that would never be produced.
             max_tokens=settings.LLM_PLANNER_MAX_TOKENS,
         )
         return response.choices[0].message.parsed
 
-    def _run_legacy(self, question: str, ctx: Optional[DatasetContext]) -> dict:
+    def _run_legacy(self, question: str, ctx: Optional[DatasetContext], history: list = []) -> dict:
         try:
             # The sample dataset is the default for a fresh organisation, so
             # this is the path a first-time demo actually takes. It gets the
@@ -209,7 +215,7 @@ Rules:
             # generic one would leave a demo showing no progress at all.
             self.events.stage("planning", STARTED)
             started = time.perf_counter()
-            plan = self.generate_query_plan(question)
+            plan = self.generate_query_plan(question, history=history)
             self.events.stage(
                 "planning", DONE,
                 ms=int((time.perf_counter() - started) * 1000),

@@ -52,6 +52,20 @@ class Budget(Base):
     currency = Column(String, default="USD")
 
 
+class Headcount(Base):
+    """Monthly headcount snapshot per department and region."""
+
+    __tablename__ = "headcount"
+
+    id = Column(Integer, primary_key=True, index=True)
+    period_start = Column(Date, nullable=False, index=True)
+    period_end = Column(Date, nullable=False)
+    department = Column(String, index=True, nullable=False)
+    region = Column(String, index=True, nullable=False)
+    headcount = Column(Integer, nullable=False)
+    avg_fully_loaded_cost = Column(Float, nullable=False)  # monthly, USD
+
+
 # ---------------------------------------------------------------------------
 # Platform metadata: tenancy, data sources, semantic layer, history.
 # ---------------------------------------------------------------------------

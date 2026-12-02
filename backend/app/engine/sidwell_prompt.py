@@ -55,6 +55,26 @@ def render(values: dict) -> str:
     return _PLACEHOLDER.sub(_sub, _template())
 
 
+_SAMPLE_COMPANY_CONTEXT = """
+AcmeSaaS — $60M ARR B2B SaaS company, fiscal year Jan–Dec.
+Current period: H1 2026 (Jan–Jun 2026). Prior year: H1 2025 available for comparison.
+
+Key context the numbers reflect:
+- A new enterprise customer was onboarded in February 2026, approximately three weeks ahead of the original plan.
+  This is the primary driver of several Q1 variances:
+  • Engineering / Cloud (AWS): spend ran ~42% above budget in February as infrastructure was provisioned early.
+    Elevated Cloud costs persisted into March (~18% over) as the capacity was retained during the go-live period.
+  • Sales / Travel and Payroll: Q1 came in 6–14% over budget on these lines — deal-related travel and
+    commission accruals tied to the enterprise close.
+  • Revenue: Q1 Subscriptions beat plan by 3–8% with Services beating by 22% in February, both driven by
+    the same enterprise deal.
+- Marketing: the Q1 brand campaign was delayed to Q2.  Agency consulting fees (WPP Agency / Ogilvy) and
+  travel ran at roughly 50–65% of budget in Q1; Q2 shows the catch-up (fees ~1.5–1.65× budget).
+- Headcount: Engineering (US) added 2 heads in February to support the enterprise onboarding.
+  All other departments held plan headcount through H1.
+""".strip()
+
+
 def deployment_values(db: Session, data_source: Optional[models.DataSource]) -> dict:
     """What the app knows today about this org and source.
 
@@ -77,6 +97,15 @@ def deployment_values(db: Session, data_source: Optional[models.DataSource]) -> 
     spec = spec_for_kind(data_source.kind)
     if spec is not None and spec.category == "accounting":
         values["erp_system"] = spec.name
+
+    if data_source.kind == "sample":
+        # Inject business context so the AI can explain the scripted variances
+        values.setdefault("company_name", "AcmeSaaS (Demo)")
+        values["industry"] = "B2B SaaS"
+        values["fiscal_year_end"] = "December 31"
+        values["reporting_currency"] = "USD"
+        values["metric_definitions"] = _SAMPLE_COMPANY_CONTEXT
+
     return values
 
 

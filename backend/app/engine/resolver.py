@@ -38,6 +38,14 @@ _SAMPLE_FIELDS = {
         ("budget_amount", "number", "measure"),
         ("currency", "string", "dimension"),
     ],
+    "headcount": [
+        ("period_start", "date", "date"),
+        ("period_end", "date", "date"),
+        ("department", "string", "dimension"),
+        ("region", "string", "dimension"),
+        ("headcount", "number", "measure"),
+        ("avg_fully_loaded_cost", "number", "measure"),
+    ],
     # A larger, non-financial dataset for exercising the generic engine.
     "sample_sales_orders": [
         ("order_date", "date", "date"),
@@ -56,6 +64,7 @@ _SAMPLE_FIELDS = {
 _DISPLAY_NAMES = {
     "transactions": "Transactions",
     "budgets": "Budgets",
+    "headcount": "Headcount",
     "sample_sales_orders": "Sample Sales Orders (25k rows)",
 }
 

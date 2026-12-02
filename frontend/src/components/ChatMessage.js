@@ -22,6 +22,7 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName, onRetry
   const isUser = message.role === 'user';
   const [showEvidence, setShowEvidence] = useState(false);
   const [viewMode, setViewMode] = useState('chart'); // 'chart' or 'table'
+  const [chartType, setChartType] = useState('bar'); // 'bar'|'line'|'donut'|'scatter'|'pct'
 
   if (isUser) {
     return (
@@ -376,7 +377,7 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName, onRetry
                 {hasDrivers && `Variance Drivers (${message.plan?.group_by?.join(', ') || 'Department'})`}
                 {hasBreakdown && `Breakdown by ${message.plan?.group_by?.join(', ') || 'Dimension'}`}
               </h4>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <button
                   onClick={handleExportCSV}
                   title="Download CSV for Excel / FP&A Models"
@@ -385,6 +386,16 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName, onRetry
                   <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                   Export CSV
                 </button>
+                {/* Chart type picker — only shown when chart view is active and alternatives exist */}
+                {viewMode === 'chart' && (isTrend || hasBreakdown || hasDrivers) && (
+                  <div className="flex bg-gray-200 p-0.5 rounded-lg text-xs font-medium">
+                    <button onClick={() => setChartType('bar')} className={`px-2.5 py-1 rounded-md transition-all ${chartType === 'bar' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500 hover:text-gray-700'}`}>Bar</button>
+                    {isTrend   && <button onClick={() => setChartType('line')}    className={`px-2.5 py-1 rounded-md transition-all ${chartType === 'line'    ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500 hover:text-gray-700'}`}>Line</button>}
+                    {hasBreakdown && <button onClick={() => setChartType('donut')} className={`px-2.5 py-1 rounded-md transition-all ${chartType === 'donut'   ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500 hover:text-gray-700'}`}>Donut</button>}
+                    {hasDrivers && <button onClick={() => setChartType('scatter')} className={`px-2.5 py-1 rounded-md transition-all ${chartType === 'scatter' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500 hover:text-gray-700'}`}>Scatter</button>}
+                    {hasDrivers && <button onClick={() => setChartType('pct')}     className={`px-2.5 py-1 rounded-md transition-all ${chartType === 'pct'     ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500 hover:text-gray-700'}`}>% Var</button>}
+                  </div>
+                )}
                 <div className="flex bg-gray-200 p-0.5 rounded-lg text-xs font-medium">
                   <button
                     onClick={() => setViewMode('chart')}
@@ -407,8 +418,9 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName, onRetry
             {/* CHART VIEW */}
             {viewMode === 'chart' && (
               <div className="p-5">
-                {/* 1. TIME-SERIES / MONTHLY TREND CHART */}
-                {isTrend && (
+
+                {/* ── 1. TREND ─────────────────────────────────────────── */}
+                {isTrend && chartType !== 'line' && (
                   <div className="space-y-4">
                     <div className="h-44 flex items-end gap-3 pt-6 pb-2 border-b border-gray-100">
                       {message.data.breakdown.map((item, idx) => {
@@ -417,26 +429,63 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName, onRetry
                         const label = item.month || item[Object.keys(item).find(k => k !== 'amount')] || `M${idx + 1}`;
                         return (
                           <div key={idx} className="flex-1 flex flex-col items-center gap-2 h-full justify-end group relative">
-                            {/* Hover tooltip */}
                             <div className="opacity-0 group-hover:opacity-100 transition-opacity absolute -top-7 bg-gray-900 text-white text-[10px] px-2 py-0.5 rounded pointer-events-none whitespace-nowrap shadow-xs">
                               ${Math.round(amount).toLocaleString()}
                             </div>
-                            <div className="w-full bg-blue-50 hover:bg-blue-100 rounded-t-md relative flex items-end justify-center transition-all" style={{ height: `${heightPct}%` }}>
-                              <div className="w-full bg-blue-600 rounded-t-md transition-all duration-500 opacity-90 hover:opacity-100" style={{ height: '100%' }} />
-                            </div>
+                            <div className="w-full bg-blue-600 rounded-t-md transition-all duration-500 opacity-90 hover:opacity-100" style={{ height: `${heightPct}%` }} />
                             <span className="text-[11px] font-medium text-gray-500 truncate">{label}</span>
                           </div>
                         );
                       })}
                     </div>
                     <div className="flex justify-between text-xs text-gray-400">
-                      <span>Historical Monthly Trajectory</span>
+                      <span>Monthly Trajectory</span>
                       <span>Total: ${Math.round(message.data.total ?? 0).toLocaleString()}</span>
                     </div>
                   </div>
                 )}
 
-                {/* 2. WATERFALL / BRIDGE CHART */}
+                {/* ── 1b. TREND — LINE CHART ───────────────────────────── */}
+                {isTrend && chartType === 'line' && (() => {
+                  const pts = message.data.breakdown;
+                  const n = pts.length;
+                  if (n < 2) return null;
+                  const W = 480, H = 130, PX = 48, PY = 16;
+                  const vals = pts.map(p => p.amount ?? 0);
+                  const ymin = Math.min(...vals) * 0.9;
+                  const ymax = Math.max(...vals) * 1.08 || 1;
+                  const sx = i => PX + (i / (n - 1)) * (W - PX * 2);
+                  const sy = v => PY + (1 - (v - ymin) / (ymax - ymin)) * (H - PY * 2);
+                  const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${sx(i).toFixed(1)},${sy(p.amount ?? 0).toFixed(1)}`).join(' ');
+                  const areaPath = `${linePath} L${sx(n-1).toFixed(1)},${(H-PY).toFixed(1)} L${sx(0).toFixed(1)},${(H-PY).toFixed(1)} Z`;
+                  const fmtK = v => v >= 1e6 ? `$${(v/1e6).toFixed(1)}M` : `$${Math.round(v/1000)}K`;
+                  return (
+                    <div>
+                      <svg viewBox={`0 0 ${W} ${H+28}`} className="w-full">
+                        {[0.25,0.5,0.75,1].map(t => (
+                          <line key={t} x1={PX} y1={sy(ymin+t*(ymax-ymin))} x2={W-PX} y2={sy(ymin+t*(ymax-ymin))} stroke="#f1f5f9" strokeWidth="1"/>
+                        ))}
+                        <path d={areaPath} fill="#dbeafe" fillOpacity="0.45"/>
+                        <path d={linePath} fill="none" stroke="#2563eb" strokeWidth="2"/>
+                        {pts.map((p, i) => (
+                          <g key={i}>
+                            <circle cx={sx(i)} cy={sy(p.amount ?? 0)} r="4" fill="#fff" stroke="#2563eb" strokeWidth="1.5"/>
+                            <title>${Math.round(p.amount ?? 0).toLocaleString()}</title>
+                          </g>
+                        ))}
+                        {pts.map((p, i) => {
+                          const lbl = p.month || p[Object.keys(p).find(k => k !== 'amount')] || `M${i+1}`;
+                          return <text key={i} x={sx(i)} y={H+18} textAnchor="middle" fontSize="10" fill="#94a3b8">{lbl}</text>;
+                        })}
+                        {[0.5,1].map(t => (
+                          <text key={t} x={PX-4} y={sy(ymin+t*(ymax-ymin))+3} textAnchor="end" fontSize="9" fill="#cbd5e1">{fmtK(ymin+t*(ymax-ymin))}</text>
+                        ))}
+                      </svg>
+                    </div>
+                  );
+                })()}
+
+                {/* ── 2. WATERFALL / BRIDGE ────────────────────────────── */}
                 {hasWaterfall && (
                   <div className="space-y-3">
                     {message.data.waterfall_steps.map((step, idx) => {
@@ -449,10 +498,8 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName, onRetry
                             <span className={`font-medium ${isTotal ? 'text-gray-900 font-semibold' : 'text-gray-700'}`}>{step.step}</span>
                           </div>
                           <div className="flex-1 mx-4 bg-gray-100 h-2 rounded-full overflow-hidden">
-                            <div 
-                              className={`h-full rounded-full ${isTotal ? 'bg-gray-800' : isPos ? 'bg-red-500' : 'bg-green-500'}`} 
-                              style={{ width: `${Math.min(100, Math.max(10, ((step.amount || Math.abs(step.delta)) / (message.data.start_amount || 1)) * 100))}%` }}
-                            />
+                            <div className={`h-full rounded-full ${isTotal ? 'bg-gray-800' : isPos ? 'bg-red-500' : 'bg-green-500'}`}
+                              style={{ width: `${Math.min(100, Math.max(10, ((step.amount || Math.abs(step.delta)) / (message.data.start_amount || 1)) * 100))}%` }}/>
                           </div>
                           <span className={`w-28 text-right font-mono font-medium ${isTotal ? 'text-gray-900 font-bold' : isPos ? 'text-red-600' : 'text-green-600'}`}>
                             {isTotal ? `$${Math.round(step.amount).toLocaleString()}` : `${isPos ? '+' : ''}$${Math.round(step.delta).toLocaleString()}`}
@@ -463,18 +510,15 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName, onRetry
                   </div>
                 )}
 
-                {/* 3. VARIANCE DRIVERS CHART */}
-                {hasDrivers && (
+                {/* ── 3a. VARIANCE DRIVERS — DUAL BAR ──────────────────── */}
+                {hasDrivers && chartType === 'bar' && (
                   <div className="space-y-4">
                     {message.data.drivers.map((driver, idx) => {
-                      const keyName = Object.keys(driver).find(k => !['actual', 'budget', 'variance', 'variance_percent', 'actual_amount', 'budget_amount', 'department_right'].includes(k));
+                      const keyName = Object.keys(driver).find(k => !['actual','budget','variance','variance_percent','actual_amount','budget_amount','department_right'].includes(k));
                       const label = driver[keyName] || `Item ${idx + 1}`;
                       const actual = driver.actual ?? driver.actual_amount ?? 0;
                       const budget = driver.budget ?? driver.budget_amount ?? 0;
                       const variance = driver.variance ?? 0;
-                      const actualWidth = Math.min(100, Math.max(5, (actual / maxAmount) * 100));
-                      const budgetWidth = Math.min(100, Math.max(5, (budget / maxAmount) * 100));
-
                       return (
                         <div key={idx} className="space-y-1.5 pb-3 border-b border-gray-100 last:border-0">
                           <div className="flex justify-between items-center text-xs">
@@ -484,20 +528,15 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName, onRetry
                             </span>
                           </div>
                           <div className="space-y-1">
-                            <div className="flex items-center text-[11px] text-gray-500">
-                              <span className="w-12 text-gray-400">Actual</span>
-                              <div className="flex-1 bg-gray-100 rounded-full h-3 overflow-hidden mr-2">
-                                <div className="bg-blue-600 h-full rounded-full transition-all duration-500" style={{ width: `${actualWidth}%` }} />
+                            {[['Actual', actual, 'bg-blue-600'], ['Budget', budget, 'bg-gray-400']].map(([lbl, val, cls]) => (
+                              <div key={lbl} className="flex items-center text-[11px] text-gray-500">
+                                <span className="w-12 text-gray-400">{lbl}</span>
+                                <div className="flex-1 bg-gray-100 rounded-full h-3 overflow-hidden mr-2">
+                                  <div className={`${cls} h-full rounded-full transition-all duration-500`} style={{ width: `${Math.min(100,Math.max(5,(val/maxAmount)*100))}%` }}/>
+                                </div>
+                                <span className="w-20 text-right font-medium text-gray-700">${Math.round(val).toLocaleString()}</span>
                               </div>
-                              <span className="w-20 text-right font-medium text-gray-700">${Math.round(actual).toLocaleString()}</span>
-                            </div>
-                            <div className="flex items-center text-[11px] text-gray-500">
-                              <span className="w-12 text-gray-400">Budget</span>
-                              <div className="flex-1 bg-gray-100 rounded-full h-3 overflow-hidden mr-2">
-                                <div className="bg-gray-400 h-full rounded-full transition-all duration-500" style={{ width: `${budgetWidth}%` }} />
-                              </div>
-                              <span className="w-20 text-right font-medium text-gray-700">${Math.round(budget).toLocaleString()}</span>
-                            </div>
+                            ))}
                           </div>
                         </div>
                       );
@@ -505,15 +544,93 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName, onRetry
                   </div>
                 )}
 
-                {/* 4. BREAKDOWN / RANKING BAR CHART */}
-                {hasBreakdown && (
+                {/* ── 3b. VARIANCE DRIVERS — SCATTER (Budget vs Actual) ── */}
+                {hasDrivers && chartType === 'scatter' && (() => {
+                  const pts = message.data.drivers;
+                  const W = 400, H = 240, PX = 56, PY = 20;
+                  const actuals = pts.map(d => d.actual ?? d.actual_amount ?? 0);
+                  const budgets = pts.map(d => d.budget ?? d.budget_amount ?? 0);
+                  const maxV = Math.max(...actuals, ...budgets) * 1.1 || 1;
+                  const sx = v => PX + (v / maxV) * (W - PX * 2);
+                  const sy = v => PY + (1 - v / maxV) * (H - PY * 2);
+                  const fmtK = v => v >= 1e6 ? `$${(v/1e6).toFixed(1)}M` : `$${Math.round(v/1000)}K`;
+                  return (
+                    <div>
+                      <svg viewBox={`0 0 ${W} ${H}`} className="w-full">
+                        {[0.25,0.5,0.75,1].map(t => [
+                          <line key={`v${t}`} x1={sx(maxV*t)} y1={PY} x2={sx(maxV*t)} y2={H-PY} stroke="#f1f5f9" strokeWidth="1"/>,
+                          <line key={`h${t}`} x1={PX} y1={sy(maxV*t)} x2={W-PX} y2={sy(maxV*t)} stroke="#f1f5f9" strokeWidth="1"/>,
+                        ])}
+                        <line x1={sx(0)} y1={sy(0)} x2={sx(maxV)} y2={sy(maxV)} stroke="#cbd5e1" strokeWidth="1.5" strokeDasharray="5,4"/>
+                        <line x1={PX} y1={H-PY} x2={W-PX} y2={H-PY} stroke="#e2e8f0" strokeWidth="1"/>
+                        <line x1={PX} y1={PY} x2={PX} y2={H-PY} stroke="#e2e8f0" strokeWidth="1"/>
+                        {pts.map((d, i) => {
+                          const a = d.actual ?? d.actual_amount ?? 0;
+                          const b = d.budget ?? d.budget_amount ?? 0;
+                          const over = a > b;
+                          const keyName = Object.keys(d).find(k => !['actual','budget','variance','variance_percent','actual_amount','budget_amount','department_right'].includes(k));
+                          return (
+                            <g key={i}>
+                              <circle cx={sx(b)} cy={sy(a)} r="6" fill={over ? '#ef4444' : '#22c55e'} fillOpacity="0.8"/>
+                              <text x={sx(b)+9} y={sy(a)+4} fontSize="9" fill="#475569">{d[keyName]}</text>
+                            </g>
+                          );
+                        })}
+                        <text x={(PX+W-PX)/2} y={H-4} textAnchor="middle" fontSize="10" fill="#94a3b8">Budget →</text>
+                        <text x={10} y={(PY+H-PY)/2} textAnchor="middle" fontSize="10" fill="#94a3b8" transform={`rotate(-90,10,${(PY+H-PY)/2})`}>Actual →</text>
+                        {[0.5,1].map(t => [
+                          <text key={`xl${t}`} x={sx(maxV*t)} y={H-PY+13} textAnchor="middle" fontSize="9" fill="#cbd5e1">{fmtK(maxV*t)}</text>,
+                          <text key={`yl${t}`} x={PX-4} y={sy(maxV*t)+3} textAnchor="end" fontSize="9" fill="#cbd5e1">{fmtK(maxV*t)}</text>,
+                        ])}
+                      </svg>
+                      <p className="text-[10px] text-gray-400 text-center -mt-1">Red = over budget · Green = under · Dashed line = on plan</p>
+                    </div>
+                  );
+                })()}
+
+                {/* ── 3c. VARIANCE DRIVERS — % VARIANCE RANKED ─────────── */}
+                {hasDrivers && chartType === 'pct' && (() => {
+                  const sorted = [...message.data.drivers].sort((a, b) => {
+                    const pa = Math.abs((a.variance_percent ?? 0));
+                    const pb = Math.abs((b.variance_percent ?? 0));
+                    return pb - pa;
+                  });
+                  const maxPct = Math.max(...sorted.map(d => Math.abs((d.variance_percent ?? 0)))) * 100 || 1;
+                  return (
+                    <div className="space-y-3">
+                      {sorted.map((d, idx) => {
+                        const keyName = Object.keys(d).find(k => !['actual','budget','variance','variance_percent','actual_amount','budget_amount','department_right'].includes(k));
+                        const pct = (d.variance_percent ?? 0) * 100;
+                        const over = pct > 0;
+                        const barW = Math.min(100, Math.max(3, Math.abs(pct) / maxPct * 100));
+                        return (
+                          <div key={idx} className="space-y-1">
+                            <div className="flex justify-between items-center text-xs">
+                              <span className="font-medium text-gray-800">{d[keyName]}</span>
+                              <span className={`font-semibold tabular-nums ${over ? 'text-red-600' : 'text-green-600'}`}>{over ? '+' : ''}{pct.toFixed(1)}%</span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <div className={`flex-1 h-3.5 rounded-full overflow-hidden ${over ? 'bg-red-50' : 'bg-green-50'}`}>
+                                <div className={`h-full rounded-full transition-all duration-500 ${over ? 'bg-red-500' : 'bg-green-500'}`} style={{ width: `${barW}%` }}/>
+                              </div>
+                              <span className="text-[10px] text-gray-400 w-16 text-right tabular-nums">${Math.round(d.variance ?? 0).toLocaleString()}</span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                      <p className="text-[10px] text-gray-400 pt-1">Sorted by absolute % variance · Red = over · Green = under</p>
+                    </div>
+                  );
+                })()}
+
+                {/* ── 4a. BREAKDOWN BAR ────────────────────────────────── */}
+                {hasBreakdown && chartType !== 'donut' && (
                   <div className="space-y-3">
                     {message.data.breakdown.map((row, idx) => {
                       const keyName = Object.keys(row).find(k => k !== 'amount');
                       const label = row[keyName] || `Item ${idx + 1}`;
                       const amount = row.amount ?? 0;
                       const barWidth = Math.min(100, Math.max(5, (amount / maxAmount) * 100));
-
                       return (
                         <div key={idx} className="space-y-1">
                           <div className="flex justify-between items-center text-xs">
@@ -521,13 +638,59 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName, onRetry
                             <span className="font-semibold text-gray-900">${Math.round(amount).toLocaleString()}</span>
                           </div>
                           <div className="w-full bg-gray-100 rounded-full h-3.5 overflow-hidden">
-                            <div className="bg-blue-600 h-full rounded-full transition-all duration-500" style={{ width: `${barWidth}%` }} />
+                            <div className="bg-blue-600 h-full rounded-full transition-all duration-500" style={{ width: `${barWidth}%` }}/>
                           </div>
                         </div>
                       );
                     })}
                   </div>
                 )}
+
+                {/* ── 4b. BREAKDOWN DONUT ──────────────────────────────── */}
+                {hasBreakdown && chartType === 'donut' && (() => {
+                  const items = message.data.breakdown.slice(0, 8);
+                  const total = items.reduce((s, r) => s + (r.amount ?? 0), 0) || 1;
+                  const COLORS = ['#2563eb','#0891b2','#059669','#d97706','#dc2626','#7c3aed','#db2777','#0284c7'];
+                  const R = 72, r = 42, cx = 90, cy = 90;
+                  let angle = -Math.PI / 2;
+                  const slices = items.map((item, i) => {
+                    const frac = (item.amount ?? 0) / total;
+                    const sweep = frac * 2 * Math.PI;
+                    const x1 = cx + R * Math.cos(angle), y1 = cy + R * Math.sin(angle);
+                    angle += sweep;
+                    const x2 = cx + R * Math.cos(angle), y2 = cy + R * Math.sin(angle);
+                    const ix1 = cx + r * Math.cos(angle - sweep), iy1 = cy + r * Math.sin(angle - sweep);
+                    const ix2 = cx + r * Math.cos(angle), iy2 = cy + r * Math.sin(angle);
+                    const large = sweep > Math.PI ? 1 : 0;
+                    const keyName = Object.keys(item).find(k => k !== 'amount');
+                    return {
+                      d: `M${x1.toFixed(1)},${y1.toFixed(1)} A${R},${R},0,${large},1,${x2.toFixed(1)},${y2.toFixed(1)} L${ix2.toFixed(1)},${iy2.toFixed(1)} A${r},${r},0,${large},0,${ix1.toFixed(1)},${iy1.toFixed(1)} Z`,
+                      color: COLORS[i % COLORS.length],
+                      label: item[keyName],
+                      pct: (frac * 100).toFixed(1),
+                    };
+                  });
+                  const fmtTot = total >= 1e6 ? `$${(total/1e6).toFixed(1)}M` : `$${Math.round(total/1000)}K`;
+                  return (
+                    <div className="flex items-center gap-6 flex-wrap">
+                      <svg viewBox="0 0 180 180" className="w-36 h-36 shrink-0">
+                        {slices.map((s, i) => <path key={i} d={s.d} fill={s.color}/>)}
+                        <text x={cx} y={cy-6} textAnchor="middle" fontSize="10" fill="#64748b">Total</text>
+                        <text x={cx} y={cy+8} textAnchor="middle" fontSize="13" fontWeight="600" fill="#1e293b">{fmtTot}</text>
+                      </svg>
+                      <div className="flex flex-col gap-1.5 flex-1 min-w-0">
+                        {slices.map((s, i) => (
+                          <div key={i} className="flex items-center gap-2 text-xs">
+                            <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: s.color }}/>
+                            <span className="text-gray-700 truncate flex-1">{s.label}</span>
+                            <span className="text-gray-500 shrink-0 tabular-nums">{s.pct}%</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
+
               </div>
             )}
 

@@ -123,6 +123,36 @@ def _persist(db: Session, user: models.User, req: ChatRequest, result: dict,
         )
 
 
+def _load_history(
+    db: Session, user: models.User, req: ChatRequest, limit: int = 6
+) -> list[dict]:
+    """Return the last `limit` messages for this session as plain dicts.
+
+    Only user turns carry useful context for the planner; assistant turns are
+    long narratives the planner model doesn't need. We include both roles so
+    the planner can see what was asked AND what was answered, but we cap
+    assistant content at 300 chars to keep the prompt small.
+    """
+    rows = (
+        db.query(models.ChatMessageRow)
+        .filter(
+            models.ChatMessageRow.org_id == user.org_id,
+            models.ChatMessageRow.session_id == req.session_id,
+        )
+        .order_by(models.ChatMessageRow.id.desc())
+        .limit(limit)
+        .all()
+    )
+    rows.reverse()
+    out = []
+    for r in rows:
+        content = r.content or ""
+        if r.role == "assistant":
+            content = content[:300] + ("…" if len(content) > 300 else "")
+        out.append({"role": r.role, "content": content})
+    return out
+
+
 def _route(
     db: Session, user: models.User, req: ChatRequest, events: EventSink = NULL
 ) -> tuple[dict, Optional[str]]:
@@ -207,9 +237,12 @@ def _route(
             "source_kind": None if ctx is None else ctx.data_source.kind,
         },
     )
+    history = _load_history(db, user, req)
     try:
         return (
-            Orchestrator(db, events=events).execute_and_explain(req.message, dataset_ctx=ctx),
+            Orchestrator(db, events=events).execute_and_explain(
+                req.message, dataset_ctx=ctx, history=history
+            ),
             label,
         )
     except Exception as exc:

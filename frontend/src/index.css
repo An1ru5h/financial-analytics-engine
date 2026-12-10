@@ -12,3 +12,23 @@
     font-family: inherit;
   }
 }
+
+/* Urbanist's comma reads as a full stop at small sizes; money in the review must not be ambiguous. */
+.sandbox-root, .sandbox-root button, .sandbox-root input, .sandbox-root textarea, .sandbox-root select {
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+.sandbox-root h1, .sandbox-root h2 {
+  font-family: 'Urbanist', system-ui, sans-serif;
+}
+
+/* Quarter review summary: "Export to PDF" prints only #sandbox-print. */
+.print-only { display: none; }
+@media print {
+  body * { visibility: hidden; }
+  #sandbox-print, #sandbox-print * { visibility: visible; }
+  #sandbox-print { position: absolute; left: 0; top: 0; width: 100%; padding: 12mm; }
+  #sandbox-print .print-only { display: block; }
+  .no-print { display: none !important; }
+  html, body, #root { height: auto !important; overflow: visible !important; }
+  @page { size: A4; margin: 10mm; }
+}

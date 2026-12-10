@@ -164,7 +164,7 @@ def _guess(headers: List[str], patterns: Tuple[str, ...], exclude: Tuple[str, ..
 
 # --- parsing values --------------------------------------------------------------------
 
-_MONEY_JUNK = re.compile(r"[\s$€£¥₹]|usd|eur|gbp|inr", re.I)
+_MONEY_JUNK = re.compile(r"[\s$€£¥₹]|usd|eur|gbp|inr|aud|nzd|cad|\b(?:a|au|nz|us|c)(?=\$)", re.I)
 
 
 def parse_money(s: str) -> Optional[float]:

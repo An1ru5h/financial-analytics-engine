@@ -74,6 +74,8 @@ export default function ConnectorsHub({
   oauthResult,
   onOAuthResultHandled,
   onOpenClose,
+  // Inside the Data Sources page, which has its own header: skip this one.
+  embedded = false,
 }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -312,8 +314,9 @@ export default function ConnectorsHub({
     `px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap transition-colors ${active ? 'bg-blue-600 text-white font-bold' : 'text-slate-600 hover:bg-slate-100'}`;
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-slate-50 overflow-hidden font-sans relative">
+    <div className={embedded ? 'font-sans relative' : 'flex-1 flex flex-col h-full bg-slate-50 overflow-hidden font-sans relative'}>
       {/* Header (left padding on mobile clears the fixed menu button) */}
+      {!embedded && (
       <div className="bg-white border-b border-slate-200 pl-16 pr-4 md:px-8 py-3.5 shrink-0">
         <div className="max-w-6xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -346,10 +349,27 @@ export default function ConnectorsHub({
           </div>
         )}
       </div>
+      )}
 
       {/* Body */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-8">
-        <div className="max-w-6xl mx-auto space-y-6">
+      <div className={embedded ? '' : 'flex-1 overflow-y-auto p-4 sm:p-8'}>
+        <div className={embedded ? 'space-y-4' : 'max-w-6xl mx-auto space-y-6'}>
+          {embedded && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {data && (
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[11px] text-slate-500">
+            <span><strong className="text-slate-900">{counts.connected}</strong> connected</span>
+            <span className={counts.attention ? 'text-amber-700' : ''}>
+              <strong className={counts.attention ? 'text-amber-800' : 'text-slate-900'}>{counts.attention}</strong> need{counts.attention === 1 ? 's' : ''} attention
+            </span>
+            <span><strong className="text-slate-900">{counts.available}</strong> connector{counts.available === 1 ? '' : 's'} available</span>
+          </div>
+        )}
+              <button onClick={load} disabled={loading} className="text-xs font-semibold text-slate-600 hover:text-slate-900 disabled:opacity-60">
+                {loading ? 'Refreshing…' : 'Refresh'}
+              </button>
+            </div>
+          )}
           <Notice notice={notice} onDismiss={() => setNotice(null)} />
 
           {/* Toolbar */}

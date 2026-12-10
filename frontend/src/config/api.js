@@ -104,6 +104,21 @@ export const API_ENDPOINTS = {
   closeErp: (slug) => `${API_BASE_URL}/api/close/ledgers/${slug}`,
   closePolicy: `${API_BASE_URL}/api/close/policy`,
 
+  // Quarter review sandbox (in-memory sessions)
+  sandboxSessions: `${API_BASE_URL}/api/sandbox/sessions`,
+  sandboxSession: (id) => `${API_BASE_URL}/api/sandbox/sessions/${id}`,
+  sandboxFile: (id, kind) => `${API_BASE_URL}/api/sandbox/sessions/${id}/files/${kind}`,
+  sandboxScrubPreview: (id) => `${API_BASE_URL}/api/sandbox/sessions/${id}/scrub/preview`,
+  sandboxScrub: (id) => `${API_BASE_URL}/api/sandbox/sessions/${id}/scrub`,
+  sandboxContext: (id) => `${API_BASE_URL}/api/sandbox/sessions/${id}/context`,
+  sandboxRun: (id) => `${API_BASE_URL}/api/sandbox/sessions/${id}/run`,
+  sandboxRule: (id, rule) => `${API_BASE_URL}/api/sandbox/sessions/${id}/rules/${rule}`,
+  sandboxAiPayload: (id) => `${API_BASE_URL}/api/sandbox/sessions/${id}/ai-payload`,
+  sandboxAi: (id) => `${API_BASE_URL}/api/sandbox/sessions/${id}/ai`,
+  sandboxSignoff: (id) => `${API_BASE_URL}/api/sandbox/sessions/${id}/signoff`,
+  sandboxTransactions: (id) => `${API_BASE_URL}/api/sandbox/sessions/${id}/transactions`,
+  sandboxExport: (id) => `${API_BASE_URL}/api/sandbox/sessions/${id}/export`,
+
   // Document library (Harvey-like RAG)
   documents: `${API_BASE_URL}/api/documents`,
   documentById: (id) => `${API_BASE_URL}/api/documents/${id}`,
@@ -398,7 +413,10 @@ export async function apiUpload(url, formData) {
   }
   if (!res.ok) {
     const detail = (data && data.detail) || res.statusText || 'Upload failed';
-    throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
+    const err = new Error(typeof detail === 'string' ? detail : (detail && detail.message) || JSON.stringify(detail));
+    err.status = res.status;
+    err.detail = detail;
+    throw err;
   }
   return data;
 }

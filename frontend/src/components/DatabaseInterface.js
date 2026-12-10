@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { API_ENDPOINTS, apiFetch, apiUpload } from '../config/api';
-import { DataCloudIcon, getConnectorLogo } from './DataCloudIcons';
+import { getConnectorLogo } from './DataCloudIcons';
 import ConnectorsHub from './connectors/ConnectorsHub';
+import PageHeader from './PageHeader';
 
 const SOURCE_KINDS = [
   { value: 'postgres', label: 'PostgreSQL', port: 5432 },
@@ -355,50 +356,43 @@ const DatabaseInterface = ({
     <div className="flex-1 flex flex-col h-full bg-slate-50 overflow-hidden font-sans relative">
       <Toast toast={toast} />
 
-      {/* Header */}
-      <div className="bg-white border-b border-slate-200 px-4 sm:px-8 py-3.5 shrink-0">
-        <div className="max-w-6xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center shrink-0">
-              <DataCloudIcon size={24} />
-            </div>
-            <div>
-              <h2 className="text-lg font-bold text-slate-900 tracking-tight">Company Data Cloud</h2>
-              <p className="text-xs text-slate-500">
-                Connect your databases, map their meaning, and query them in natural language. Aggregation is pushed into the source &mdash; only summarised results come back.
-              </p>
-            </div>
-          </div>
+      <PageHeader
+        title="Data sources"
+        subtitle="Connect your systems and query them in plain English. Aggregation runs in the source; only summaries come back."
+        actions={activeTab !== 'connectors' && (
           <button onClick={refresh} className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg">
             {loading ? 'Refreshing…' : 'Refresh'}
           </button>
-        </div>
-
-        <div className="max-w-6xl mx-auto mt-3 flex items-center gap-1 border-t border-slate-100 pt-2.5">
+        )}
+      >
+        <div role="tablist" aria-label="Data sources sections" className="mt-2 flex items-center gap-1 overflow-x-auto">
           {[
             ['connectors', 'Connectors'],
-            ['sources', `Data Sources (${sources.length})`],
+            ['sources', `Sources (${sources.length})`],
             ['datasets', `Datasets (${datasets.length})`],
             ['preview', 'Preview'],
           ].map(([key, label]) => (
             <button
               key={key}
+              role="tab"
+              aria-selected={activeTab === key}
               onClick={() => setActiveTab(key)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all ${activeTab === key ? 'bg-blue-600 text-white font-bold' : 'text-slate-600 hover:bg-slate-100'}`}
+              className={`px-2.5 py-1 text-xs font-medium rounded-full whitespace-nowrap transition-colors ${activeTab === key ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
             >
               {label}
             </button>
           ))}
         </div>
-      </div>
+      </PageHeader>
 
       {/* Body */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-8">
-        <div className="max-w-6xl mx-auto space-y-6">
+      <div className="flex-1 overflow-y-auto px-4 py-4 md:px-5">
+        <div className="max-w-6xl mx-auto space-y-4">
 
           {/* ---------------- CONNECTORS ---------------- */}
           {activeTab === 'connectors' && (
             <ConnectorsHub
+              embedded
               user={user}
               authReady={authReady}
               onRequestSignIn={onRequestSignIn}

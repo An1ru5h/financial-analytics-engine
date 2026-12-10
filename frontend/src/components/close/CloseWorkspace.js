@@ -3,6 +3,7 @@ import CloseRunProgress, { CLOSE_PHASES } from './CloseRunProgress';
 import InputsPanel from './InputsPanel';
 import LedgerSetup, { LedgerFilesPanel } from './LedgerSetup';
 import SourcePanel from './SourcePanel';
+import PageHeader from '../PageHeader';
 import { API_ENDPOINTS, apiDownload, apiFetch } from '../../config/api';
 import { fmtExact, fmtPct, fmtSigned, fmtWhen, lastFullMonth, monthLabel } from './format';
 
@@ -642,17 +643,16 @@ export default function CloseWorkspace({ workflowTitle, onBackToWorkflows, onOpe
   // No ledger yet, or adding another.
   if ((sources && sources.length === 0) || adding) {
     return (
-      <div className="flex-1 overflow-y-auto bg-white">
-        <div className="max-w-4xl mx-auto px-6 py-12 md:py-16 space-y-6">
-          <div className="space-y-2">
-            <h1 className="text-2xl font-bold text-slate-900">{adding ? 'Add a ledger' : 'Month-end close'}</h1>
-            <p className="text-sm text-slate-600 max-w-2xl">
-              Bring in the ledger to close. Uploading your ERP's exports works for any system and is the quickest way to
-              try Sidwell on a month you've already closed, side by side with your team's numbers.
-            </p>
-          </div>
+      <div className="flex-1 flex flex-col min-h-0 bg-white">
+        <PageHeader
+          title={adding ? 'Add a ledger' : 'Monthly close'}
+          subtitle="Bring in the ledger to close. Uploading your ERP’s exports works with any system and is the quickest way to try a month you’ve already closed."
+        />
+        <div className="flex-1 overflow-y-auto">
+        <div className="max-w-4xl mx-auto px-4 md:px-5 py-5 space-y-4">
           <LedgerSetup onReady={ledgerReady} onOpenConnectors={onOpenConnectors} onCancel={adding ? () => setAdding(false) : null} />
           {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
+        </div>
         </div>
       </div>
     );
@@ -660,60 +660,59 @@ export default function CloseWorkspace({ workflowTitle, onBackToWorkflows, onOpe
 
   return (
     <div className="flex-1 flex min-w-0 h-full overflow-hidden bg-white">
-      <div className="flex-1 min-w-0 overflow-y-auto">
-        <div className="px-4 md:px-8 py-6 md:py-8 space-y-6 max-w-[1400px] pt-14 md:pt-8">
-          {/* Header */}
-          <header className="flex flex-wrap items-end justify-between gap-4">
-            <div className="space-y-2 min-w-0">
-              {onBackToWorkflows && (
-                <button type="button" onClick={onBackToWorkflows} className="text-xs font-semibold text-slate-500 hover:text-slate-900">
-                  ← Workflows{workflowTitle ? ` / ${workflowTitle}` : ''}
-                </button>
-              )}
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="text-2xl md:text-3xl font-bold text-slate-900 tracking-tight">{monthLabel(month)} close</h1>
-                {state && (state.period.status === 'approved'
+      <div className="flex-1 min-w-0 flex flex-col min-h-0">
+        <PageHeader
+          title={`${monthLabel(month)} close`}
+          badge={state && (state.period.status === 'approved'
                   ? <Badge tone="bg-emerald-600 text-white">Approved</Badge>
                   : hasRun ? <Badge tone="bg-slate-900 text-white">In review</Badge> : <Badge>Not run yet</Badge>)}
-              </div>
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <label className="sr-only" htmlFor="close-source">Ledger</label>
-                <select id="close-source" value={sourceId || ''} onChange={(e) => setSourceId(Number(e.target.value))}
-                  className="border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
-                  {(sources || []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </select>
-                <label className="sr-only" htmlFor="close-month">Month</label>
-                <input id="close-month" type="month" value={month} onChange={(e) => setMonth(e.target.value)}
-                  className="border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white" />
-                <button type="button" onClick={() => setAdding(true)} className="text-xs font-semibold text-blue-700 hover:text-blue-900">Add a ledger</button>
-                {state?.run?.finished_at && <span className="text-xs text-slate-500">Last run {fmtWhen(state.run.finished_at)}{state.run.by ? ` by ${state.run.by}` : ''}</span>}
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2">
+          actions={(
+            <>
               {hasRun && (
-                <button type="button" onClick={download} className="text-sm font-semibold px-4 py-2.5 rounded-xl border border-slate-300 text-slate-800 hover:bg-slate-50">
+                <button type="button" onClick={download} className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-slate-300 text-slate-800 hover:bg-slate-50">
                   Evidence pack
                 </button>
               )}
               {state?.period.status === 'approved' ? (
-                <button type="button" onClick={reopen} className="text-sm font-semibold px-4 py-2.5 rounded-xl border border-slate-300 text-slate-800 hover:bg-slate-50">Reopen</button>
+                <button type="button" onClick={reopen} className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-slate-300 text-slate-800 hover:bg-slate-50">Reopen</button>
               ) : (
                 <>
                   {hasRun && (
                     <button type="button" onClick={approve} disabled={state.blockers.length > 0}
                       title={state.blockers.join(' ') || 'Approve the close'}
-                      className="text-sm font-semibold px-4 py-2.5 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 disabled:border-slate-200 disabled:text-slate-400 disabled:hover:bg-transparent">
+                      className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-emerald-600 text-emerald-700 hover:bg-emerald-50 disabled:border-slate-200 disabled:text-slate-400 disabled:hover:bg-transparent">
                       Approve close
                     </button>
                   )}
                   <button type="button" onClick={run} disabled={!state || running}
-                    className="text-sm font-semibold px-4 py-2.5 rounded-xl bg-slate-900 text-white hover:bg-slate-700 disabled:bg-slate-300">
+                    className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-900 text-white hover:bg-slate-700 disabled:bg-slate-300">
                     {running ? 'Running…' : hasRun ? 'Re-run close' : 'Run close'}
                   </button>
                 </>
               )}
-            </div>
-          </header>
+            </>
+          )}
+        >
+          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+              {onBackToWorkflows && (
+                <button type="button" onClick={onBackToWorkflows} className="text-xs font-semibold text-slate-500 mr-1 hover:text-slate-900">
+                  ← Workflows{workflowTitle ? ` / ${workflowTitle}` : ''}
+                </button>
+              )}
+                <label className="sr-only" htmlFor="close-source">Ledger</label>
+                <select id="close-source" value={sourceId || ''} onChange={(e) => setSourceId(Number(e.target.value))}
+                  className="border border-slate-300 rounded-md px-2 py-1 text-xs bg-white">
+                  {(sources || []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </select>
+                <label className="sr-only" htmlFor="close-month">Month</label>
+                <input id="close-month" type="month" value={month} onChange={(e) => setMonth(e.target.value)}
+                  className="border border-slate-300 rounded-md px-2 py-1 text-xs bg-white" />
+                <button type="button" onClick={() => setAdding(true)} className="text-xs font-semibold text-blue-700 hover:text-blue-900">Add a ledger</button>
+                {state?.run?.finished_at && <span className="text-xs text-slate-500">Last run {fmtWhen(state.run.finished_at)}{state.run.by ? ` by ${state.run.by}` : ''}</span>}
+          </div>
+        </PageHeader>
+      <div className="flex-1 min-w-0 overflow-y-auto">
+        <div className="px-4 md:px-5 py-4 space-y-4 max-w-[1400px]">
 
           {error && <div role="alert" className="px-4 py-3 rounded-xl border border-rose-200 bg-rose-50 text-sm text-rose-900">{error}</div>}
           {state?.run?.status === 'failed' && (
@@ -853,6 +852,7 @@ export default function CloseWorkspace({ workflowTitle, onBackToWorkflows, onOpe
             </>
           )}
         </div>
+      </div>
       </div>
 
       {selected && <SourcePanel source={selected.source} onClose={closePanel} />}

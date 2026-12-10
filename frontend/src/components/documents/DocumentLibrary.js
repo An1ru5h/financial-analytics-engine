@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { API_ENDPOINTS, apiFetch, apiUpload } from '../../config/api';
+import PageHeader from '../PageHeader';
 
 const SOURCE_TYPE_LABELS = {
   board_paper: 'Board Paper',
@@ -79,25 +80,22 @@ export default function DocumentLibrary() {
 
   return (
     <div className="flex flex-col h-full bg-slate-50">
-      {/* Header */}
-      <div className="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between shrink-0">
-        <div>
-          <h1 className="text-lg font-semibold text-slate-900">Document Library</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Upload board papers, audit reports, contracts and policies. Ask Sidwell will cite them when answering questions.
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
+      <PageHeader
+        title="Documents"
+        subtitle="Board papers, audit reports, contracts and policies. Ask Sidwell cites them in its answers."
+        actions={(
+          <>
           <select
+            aria-label="Document type"
             value={sourceType}
             onChange={(e) => setSourceType(e.target.value)}
-            className="text-sm border border-slate-200 rounded-lg px-3 py-1.5 text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
             {Object.entries(SOURCE_TYPE_LABELS).map(([k, v]) => (
               <option key={k} value={k}>{v}</option>
             ))}
           </select>
-          <label className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium cursor-pointer transition
+          <label className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition
             ${uploading ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'bg-blue-600 text-white hover:bg-blue-700'}`}>
             <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none"
               stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -113,19 +111,20 @@ export default function DocumentLibrary() {
               onChange={handleUpload}
             />
           </label>
-        </div>
-      </div>
+          </>
+        )}
+      />
 
       {/* Error */}
       {error && (
-        <div className="mx-6 mt-4 px-4 py-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700 flex items-center justify-between">
+        <div className="mx-5 mt-3 px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700 flex items-center justify-between">
           <span>{error}</span>
           <button onClick={() => setError(null)} className="text-red-400 hover:text-red-600 ml-4">✕</button>
         </div>
       )}
 
       {/* Content */}
-      <div className="flex-1 overflow-y-auto px-6 py-5">
+      <div className="flex-1 overflow-y-auto px-5 py-4">
         {loading ? (
           <div className="text-sm text-slate-400 text-center mt-20">Loading…</div>
         ) : docs.length === 0 ? (

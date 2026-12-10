@@ -65,6 +65,10 @@ const ANSWER = {
 };
 
 function ask(question = 'Why is opex up?') {
+  // The home screen is the quarter review now; open the chat first.
+  if (!screen.queryByLabelText('Ask Sidwell a question')) {
+    fireEvent.click(screen.getAllByTitle('Ask Sidwell')[0]);
+  }
   const box = screen.getByLabelText('Ask Sidwell a question');
   fireEvent.change(box, { target: { value: question } });
   fireEvent.click(screen.getByLabelText('Send message'));

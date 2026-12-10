@@ -18,7 +18,7 @@ function fmtWhen(iso) {
 // `onRerun` is called when the reader asks for a stale answer to be run again.
 // An answer is never re-run automatically: changing numbers under someone who
 // is reading them is the opposite of what this product is for.
-function ChatMessage({ message, isMobile = false, datasetLabel, orgName, onRetry, onRerun }) {
+function ChatMessage({ message, isMobile = false, datasetLabel, orgName, onRetry, onRerun, onNavigate }) {
   const isUser = message.role === 'user';
   const [showEvidence, setShowEvidence] = useState(false);
   const [viewMode, setViewMode] = useState('chart'); // 'chart' or 'table'
@@ -50,6 +50,9 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName, onRetry
   const reportSpec = message.data?.report || null;
   // An unposted journal entry draft (app/engine/je_draft.py).
   const jeDraft = message.data?.journal_entry || null;
+  // A request to act in the app (app/engine/app_actions.py): chat doesn't do
+  // it, but offers the page where it's done.
+  const appAction = message.plan?.analysis === 'app_action' ? message.plan.action : null;
   const hasData = hasWaterfall || isTrend || hasDrivers || hasBreakdown;
 
   // Max value calculation for bar chart proportions
@@ -317,6 +320,19 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName, onRetry
                 Try again
               </button>
             )}
+          </div>
+        )}
+
+        {appAction && appAction.type === 'navigate' && onNavigate && (
+          <div className="mb-5">
+            <button
+              type="button"
+              onClick={() => onNavigate(appAction.view)}
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-3 py-1.5 rounded-lg transition-colors"
+            >
+              {appAction.label}
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7" /></svg>
+            </button>
           </div>
         )}
 
@@ -837,7 +853,7 @@ function ChatMessage({ message, isMobile = false, datasetLabel, orgName, onRetry
             its metadata has landed, is exactly the kind of thing this product
             cannot afford to get wrong. The chart above does render as soon as
             the figures arrive, because those are final. */}
-        {(message.plan || hasData) && !message.isStreaming && (
+        {(message.plan || hasData) && !message.isStreaming && !appAction && (
         <div className="pt-2 space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             {message.evidence && (

@@ -94,6 +94,12 @@ def deployment_values(db: Session, data_source: Optional[models.DataSource]) -> 
     if org is not None:
         values["company_name"] = org.name
 
+    # A ledger uploaded with a stated currency says what it is; without one the
+    # model guessed (AUD, from the Australian-English default) for a US company.
+    currency = (data_source.config_json or {}).get("currency") if isinstance(data_source.config_json, dict) else None
+    if currency:
+        values["reporting_currency"] = str(currency).upper()
+
     spec = spec_for_kind(data_source.kind)
     if spec is not None and spec.category == "accounting":
         values["erp_system"] = spec.name
@@ -118,6 +124,8 @@ def runtime_note(dataset_label: str) -> str:
 - Cite "{dataset_label}" and the analysis plan as the source of each figure.
 - The app shows the full result table and chart under your answer, so don't repeat them in full. A short table of the material lines is fine.
 - Settings marked "not configured" in §2 are missing for this organisation. Mention one only if it changes this answer.
+- Amounts in "Data Results" are in whole currency units. Show them as given (with thousands separators). Write $'000 or $m only if you have actually divided every figure by that amount.
+- If the reporting currency in §2 is "not configured", don't name a currency code (no AUD, USD, etc.): write amounts with a plain $ unless the data itself has a currency column that says otherwise.
 - You can't write to any source, save recipes or produce files in this chat. When the user asks to combine files, export in their format, or save or rerun a recipe, say in one line that this isn't available in this chat yet, instead of describing steps for them to do by hand."""
 
 

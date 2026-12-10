@@ -6,6 +6,7 @@ All endpoints are org-scoped through get_dataset_context / Workflow.org_id.
 import re
 from typing import Dict, List, Literal, Optional
 
+from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -76,13 +77,14 @@ async def upload_files(
     for f in files:
         content = await _read_upload_capped(f)
         try:
-            ds, _, n_rows = register_upload(db, user, content, f.filename)
+            ds, _, n_rows = await run_in_threadpool(register_upload, db, user, content, f.filename)
         except ValueError as e:
             results.append({"filename": f.filename, "error": str(e)})
             continue
-        df = load_frame(db, user.org_id, ds.id)
+        df = await run_in_threadpool(load_frame, db, user.org_id, ds.id)
+        prof = await run_in_threadpool(profile.profile, df)
         results.append({"filename": f.filename, "dataset_id": ds.id, "name": ds.display_name,
-                        "profile": profile.profile(df)})
+                        "profile": prof})
     return {"files": results}
 
 

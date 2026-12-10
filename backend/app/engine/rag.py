@@ -53,7 +53,12 @@ def _chunk_text(text: str, source: str = "") -> List[Chunk]:
                 end = cut + len(sep)
                 break
         chunks.append(Chunk(text=text[start:end].strip(), page_or_section=source))
-        start = end - CHUNK_OVERLAP
+        if end >= len(text):
+            # Without this the overlap step put `start` back before the end of
+            # the text on every pass: the loop never finished, for any document,
+            # and the request froze the server while it ate memory.
+            break
+        start = max(end - CHUNK_OVERLAP, start + 1)
     return [c for c in chunks if len(c.text) > 30]
 
 
@@ -193,7 +198,14 @@ def ingest_document(db, org_id: int, file_bytes: bytes, name: str,
     if not chunks:
         raise RagError("No text could be extracted from the file.")
 
-    embeddings = embed_texts([c.text for c in chunks], client)
+    # Not every provider serves an embeddings model (Groq doesn't). Keep the
+    # document anyway: its chunks are stored without vectors and found by
+    # keyword search instead (see retrieve), rather than refusing the upload.
+    try:
+        embeddings = embed_texts([c.text for c in chunks], client)
+    except Exception as e:  # provider has no embeddings, or the call failed
+        logger.warning("embeddings unavailable, storing %s for keyword search: %s", name, str(e)[:200])
+        embeddings = [None] * len(chunks)
 
     doc = models.Document(
         org_id=org_id,
@@ -214,7 +226,7 @@ def ingest_document(db, org_id: int, file_bytes: bytes, name: str,
             chunk_index=idx,
             text=chunk.text,
             page_or_section=chunk.page_or_section,
-            embedding_json=json.dumps(emb),
+            embedding_json=json.dumps(emb) if emb is not None else None,
         ))
 
     db.commit()
@@ -243,19 +255,38 @@ class RetrievedChunk:
     score: float
 
 
+_STOP = set("""a an and are as at be by for from has have how in is it its of on or our that the
+this to was were what when where which who why with did does do about any all""".split())
+
+
+def _terms(text: str) -> List[str]:
+    return [t for t in re.findall(r"[a-z0-9]+", (text or "").lower()) if len(t) > 2 and t not in _STOP]
+
+
+def _keyword_scores(question: str, texts: List[str]) -> List[float]:
+    """Score each text by the question terms it contains, weighted by rarity.
+
+    0..1: 1 means every question term is present. Used when the provider has
+    no embeddings model, so document search still works on any provider.
+    """
+    q = set(_terms(question))
+    if not q or not texts:
+        return [0.0] * len(texts)
+    docs = [set(_terms(t)) for t in texts]
+    n = len(docs)
+    idf = {t: math.log(1 + n / (1 + sum(1 for d in docs if t in d))) for t in q}
+    total = sum(idf.values()) or 1.0
+    return [sum(idf[t] for t in q if t in d) / total for d in docs]
+
+
 def retrieve(db, org_id: int, question: str, client, top_k: int = TOP_K) -> List[RetrievedChunk]:
-    """Embed the question and return the top-k most similar document chunks."""
+    """Return the top-k document chunks most relevant to the question.
+
+    Semantic (cosine) when the chunks and the question can be embedded; keyword
+    otherwise. Keyword matches with no question term in them are dropped, so an
+    unrelated question finds nothing rather than the five least-bad chunks.
+    """
     from app.db import models
-
-    # Check whether any chunks exist for this org before calling the embed API
-    count = db.query(models.DocumentChunk).filter(
-        models.DocumentChunk.org_id == org_id,
-        models.DocumentChunk.embedding_json.isnot(None),
-    ).count()
-    if count == 0:
-        return []
-
-    q_emb = embed_texts([question], client)[0]
 
     chunks = (
         db.query(models.DocumentChunk, models.Document.name, models.Document.source_type)
@@ -263,12 +294,25 @@ def retrieve(db, org_id: int, question: str, client, top_k: int = TOP_K) -> List
         .filter(models.DocumentChunk.org_id == org_id)
         .all()
     )
+    if not chunks:
+        return []
 
+    q_emb = None
+    if any(c.embedding_json for c, _, _ in chunks):
+        try:
+            q_emb = embed_texts([question], client)[0]
+        except Exception as e:
+            logger.warning("question embedding failed, using keyword search: %s", str(e)[:200])
+
+    kw = _keyword_scores(question, [c.text for c, _, _ in chunks])
     scored = []
-    for chunk, doc_name, src_type in chunks:
-        if not chunk.embedding_json:
+    for (chunk, doc_name, src_type), k in zip(chunks, kw):
+        if q_emb is not None and chunk.embedding_json:
+            score = _cosine(q_emb, json.loads(chunk.embedding_json))
+        elif k > 0:
+            score = k
+        else:
             continue
-        emb = json.loads(chunk.embedding_json)
         scored.append(RetrievedChunk(
             chunk_id=chunk.id,
             document_id=chunk.document_id,
@@ -276,7 +320,7 @@ def retrieve(db, org_id: int, question: str, client, top_k: int = TOP_K) -> List
             source_type=src_type,
             page_or_section=chunk.page_or_section or "",
             text=chunk.text,
-            score=_cosine(q_emb, emb),
+            score=score,
         ))
 
     scored.sort(key=lambda c: c.score, reverse=True)

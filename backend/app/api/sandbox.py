@@ -5,6 +5,7 @@ the user's own files need sign-in and belong to whoever created them. Nothing
 here touches the database: sessions live in app/sandbox/store.py.
 """
 from __future__ import annotations
+from fastapi.concurrency import run_in_threadpool
 
 from typing import Dict, List, Optional
 
@@ -139,9 +140,14 @@ async def upload_file(sid: str, kind: str, file: UploadFile = File(...),
         raise HTTPException(status_code=403, detail="The sample company's files are fixed. "
                                                     "Sign in and start a new review to upload your own.")
     content = await file.read(store.MAX_FILE_BYTES + 1)
-    with s.lock:
-        _step(pipeline.add_file, s, kind, file.filename or kind, content, by=_who(user))
-        return pipeline.state(s)
+
+    def _add():
+        with s.lock:
+            _step(pipeline.add_file, s, kind, file.filename or kind, content, by=_who(user))
+            return pipeline.state(s)
+
+    # Parsing runs, and the session lock is waited on, off the event loop.
+    return await run_in_threadpool(_add)
 
 
 @router.post("/sessions/{sid}/scrub/preview")

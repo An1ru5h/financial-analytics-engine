@@ -25,16 +25,16 @@ export function NavIcon({ name, size = 16, className = '' }) {
 export function navGroups({ consolidation = false } = {}) {
   return [
     {
+      label: 'Ask',
+      items: [{ view: 'chat', label: 'Ask Sidwell', hint: 'Ask about your numbers in plain English' }],
+    },
+    {
       label: 'Review',
       items: [
         { view: 'sandbox', label: 'Quarter review', hint: 'Tie out a past quarter and explain it' },
         { view: 'close', label: 'Monthly close', hint: 'Reconcile, tie out and approve a month' },
         ...(consolidation ? [{ view: 'consolidation', label: 'Consolidation', hint: 'Combine entities' }] : []),
       ],
-    },
-    {
-      label: 'Ask',
-      items: [{ view: 'chat', label: 'Ask Sidwell', hint: 'Ask about your numbers in plain English' }],
     },
     {
       label: 'Data',

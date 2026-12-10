@@ -1,3 +1,4 @@
+from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, UploadFile, File, Depends, Form, HTTPException
 from sqlalchemy.orm import Session
 from app.db.session import get_db, engine as app_engine
@@ -43,7 +44,9 @@ async def upload_dataset(
     """Load a CSV/XLSX file into a new queryable dataset (a 'file' source)."""
     content = await _read_upload_capped(file)
     try:
-        ds, columns, n_rows = register_upload(db, user, content, file.filename, name)
+        # Parsing and loading a large workbook is seconds of blocking work:
+        # off the event loop, so other requests keep being served meanwhile.
+        ds, columns, n_rows = await run_in_threadpool(register_upload, db, user, content, file.filename, name)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return {"dataset_id": ds.id, "rows_loaded": n_rows, "columns": columns}

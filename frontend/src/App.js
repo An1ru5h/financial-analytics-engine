@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import './index.css';
 import SuggestedPrompts from './components/SuggestedPrompts';
 import ChatMessage from './components/ChatMessage';
@@ -60,7 +60,7 @@ function App() {
   const [canStop, setCanStop] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isHovered, setIsHovered] = useState(false);
-  const [currentView, setCurrentView] = useState('sandbox'); // sandbox | chat | database | workflows | close
+  const [currentView, setCurrentView] = useState('chat'); // chat (home) | sandbox | database | workflows | close
   const [activeWorkflow, setActiveWorkflow] = useState(null);
   const [oauthResult, setOauthResult] = useState(null); // QuickBooks consent return
 
@@ -445,6 +445,19 @@ function App() {
     setCurrentView('close');
     setIsMobileDrawerOpen(false);
   };
+
+  // The shortcut button on a chat answer (app/engine/app_actions.py). Only
+  // state setters, so it is stable and doesn't re-render every message.
+  const handleChatNavigate = useCallback((view) => {
+    if (view === 'chat') {
+      setCurrentConversationId(null);
+      setMessages([]);
+    } else if (view === 'close') {
+      setActiveWorkflow(null);
+    }
+    setCurrentView(view);
+    setIsMobileDrawerOpen(false);
+  }, []);
 
   const handleOpenView = (view) => {
     if (view === 'close') setActiveWorkflow(null);
@@ -862,6 +875,7 @@ function App() {
                   orgName={me?.org_name}
                   onRetry={handleRetryMessage}
                   onRerun={handleRetryMessage}
+                  onNavigate={handleChatNavigate}
                 />
               ))}
 

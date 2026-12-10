@@ -155,3 +155,12 @@ def test_variance_without_target_rejected(source_db):
     ex = QueryExecutor(ds, connector)
     with pytest.raises(PlanValidationError):
         ex.execute(AnalysisPlan(analysis="variance", measure="revenue", group_by=["region"]))
+
+
+def test_unfiltered_row_count_counts_the_table(executor):
+    # "How many transactions are there?" answered 1: with no filter the
+    # statement was "SELECT count(*)" with no FROM clause.
+    res = executor.execute(AnalysisPlan(analysis="total", measure="count", aggregation="count"))
+    assert res["data"]["total"] == 5
+    res = executor.execute(AnalysisPlan(analysis="total", measure="count", aggregation="sum"))
+    assert res["data"]["total"] == 5

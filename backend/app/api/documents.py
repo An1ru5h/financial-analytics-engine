@@ -1,4 +1,5 @@
 """Document library API: upload, list, delete financial documents for RAG."""
+from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, UploadFile, File, Depends, Form, HTTPException
 from sqlalchemy.orm import Session
 from typing import Optional
@@ -52,7 +53,11 @@ async def upload_document(
         raise HTTPException(503, detail="AI service is not configured — cannot generate embeddings.")
 
     try:
-        doc_id = R.ingest_document(
+        # ingest_document makes blocking network calls (embeddings). Run it in
+        # the thread pool: called directly in this async handler it froze the
+        # whole server, every user's requests included, until it returned.
+        doc_id = await run_in_threadpool(
+            R.ingest_document,
             db=db,
             org_id=user.org_id,
             file_bytes=file_bytes,

@@ -1,4 +1,5 @@
 import json
+import re
 import asyncio
 import logging
 import threading
@@ -149,8 +150,24 @@ def _load_history(
         content = r.content or ""
         if r.role == "assistant":
             content = content[:300] + ("…" if len(content) > 300 else "")
+            # The prose alone lost the previous answer's filters: "what is the %
+            # increase from September to October?" after a COGS-by-month answer
+            # was planned with no account filter and no dates. The plan that was
+            # actually run says exactly what "it" and "that" refer to.
+            plan = (r.payload_json or {}).get("plan") if isinstance(r.payload_json, dict) else None
+            if isinstance(plan, dict):
+                used = {k: v for k, v in plan.items()
+                        if k in ("analysis", "measure", "group_by", "date_field", "period", "filters") and v}
+                if used:
+                    content = f"[Plan used for this answer: {json.dumps(used, default=str)}]\n{content}"
         out.append({"role": r.role, "content": content})
     return out
+
+
+# A question that names a document is about the document, not the ledger.
+_DOC_REFERENCE = re.compile(
+    r"\b(board (note|paper|pack|minutes|report)s?|minutes|documents?|contracts?|polic(y|ies)|"
+    r"agreements?|letters?|the note|uploaded (file|note|pdf)|pdf|according to)\b", re.I)
 
 
 def _route(
@@ -172,19 +189,39 @@ def _route(
     # and `answered_by` who actually claimed it.
     events.stage("routing", STARTED)
     tried = []
-    if req.dataset_id is None:
-        from app.engine.je_draft import try_answer as je_try_answer
-        tried.append("journal_entry")
-        try:
-            je = je_try_answer(db, user, req.message)
-        except Exception:
-            logger.exception("Journal entry draft failed for org_id=%s", user.org_id)
-            je = None
-        if je:
-            events.stage("routing", DONE,
-                         detail={"tried": tried, "answered_by": "journal_entry"})
-            return je, None
 
+    # These three run whatever dataset is selected. The UI nearly always sends
+    # one, so behind `dataset_id is None` they were unreachable from the app:
+    # "open the Data sources tab" was answered as a row count, a question about
+    # the board note was answered from the GL, and "draft a JE" got a template.
+    from app.engine.app_actions import try_answer as action_try_answer
+    tried.append("app_action")
+    act = action_try_answer(req.message)
+    if act:
+        events.stage("routing", DONE, detail={"tried": tried, "answered_by": "app_action"})
+        return act, None
+
+    from app.engine.je_draft import try_answer as je_try_answer
+    tried.append("journal_entry")
+    try:
+        je = je_try_answer(db, user, req.message)
+    except Exception:
+        logger.exception("Journal entry draft failed for org_id=%s", user.org_id)
+        je = None
+    if je:
+        events.stage("routing", DONE,
+                     detail={"tried": tried, "answered_by": "journal_entry"})
+        return je, None
+
+    if _DOC_REFERENCE.search(req.message) and db.query(models.Document.id).filter(
+            models.Document.org_id == user.org_id).first():
+        tried.append("documents")
+        doc_ans = Orchestrator(db, events=events)._run_rag(req.message, user.org_id)
+        if doc_ans:
+            events.stage("routing", DONE, detail={"tried": tried, "answered_by": "documents"})
+            return doc_ans, None
+
+    if req.dataset_id is None:
         from app.close.ask import try_answer as close_try_answer
         tried.append("close")
         try:

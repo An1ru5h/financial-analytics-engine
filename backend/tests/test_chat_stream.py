@@ -456,8 +456,8 @@ def test_a_stage_is_not_reported_for_work_that_never_happened(client, monkeypatc
     assert stages(events) == ["routing", "routing"]
     detail = stage_detail(events, "routing")
     assert detail["answered_by"] == "journal_entry"
-    # It genuinely only tried the one answerer before being claimed.
-    assert detail["tried"] == ["journal_entry"]
+    # Only the cheap app-action check ran before it was claimed.
+    assert detail["tried"] == ["app_action", "journal_entry"]
 
 
 def test_the_routing_stage_records_what_was_tried_before_it_was_claimed(client, fake_model):
@@ -466,7 +466,7 @@ def test_the_routing_stage_records_what_was_tried_before_it_was_claimed(client, 
 
     detail = stage_detail(events, "routing")
     assert detail["answered_by"] == "dataset_engine"
-    assert detail["tried"] == ["journal_entry", "close", "consolidation", "dataset_engine"]
+    assert detail["tried"] == ["app_action", "journal_entry", "close", "consolidation", "dataset_engine"]
 
 
 def test_the_resolving_stage_names_the_real_source(client, fake_model):

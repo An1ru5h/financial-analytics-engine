@@ -44,6 +44,70 @@ def _describe_legacy_sql(plan: FinancialAnalysisPlan) -> str:
     )
 
 
+
+def _count_note(plan_repr) -> str:
+    """When the figure is a row count, say so: "headcount in Engineering" on a
+    GL was answered "72 people" -- 72 transactions, relabelled."""
+    plan = plan_repr if isinstance(plan_repr, dict) else None
+    if plan is None and isinstance(plan_repr, str):
+        try:
+            plan = json.loads(plan_repr)
+        except ValueError:
+            plan = None
+    if not isinstance(plan, dict) or not (plan.get("measure") == "count" or plan.get("aggregation") == "count"):
+        return ""
+    return ("\n\nThe figures are counts of rows (records) in this dataset. Call them records or "
+            "transactions. Do not describe them as people, headcount, customers or any other unit, "
+            "and if the question asked for something the dataset does not record, say that plainly "
+            "instead of answering with the row count.")
+
+
+# The explainer gets the figures, not the table behind them. A raw result of a
+# few hundred rows was ~12k tokens on its own: over a small provider's per-minute
+# token limit (Groq's free tier allows 8k), so the narrative failed outright.
+_PROMPT_RESULT_CHARS = 6000
+
+
+def _results_for_prompt(data, limit: int = _PROMPT_RESULT_CHARS) -> str:
+    """JSON for the explainer, trimmed to `limit` characters.
+
+    Lists are cut to their leading rows and the prompt says how many were left
+    out, so the model knows it is looking at part of the result and does not
+    describe the part as the whole.
+    """
+    full = json.dumps(data, default=str)
+    if len(full) <= limit:
+        return full
+
+    def trim(value, keep):
+        if isinstance(value, list) and len(value) > keep:
+            return value[:keep], len(value)
+        return value, None
+
+    for keep in (50, 25, 10, 5):
+        omitted = {}
+        if isinstance(data, list):
+            out, total = trim(data, keep)
+            if total:
+                omitted["rows"] = total
+        elif isinstance(data, dict):
+            out = {}
+            for k, v in data.items():
+                out[k], total = trim(v, keep)
+                if total:
+                    omitted[k] = total
+        else:
+            out = data
+        text = json.dumps(out, default=str)
+        if len(text) <= limit:
+            break
+    else:
+        text = text[:limit]
+    note = "; ".join(f"{k}: first {keep} of {n} shown" for k, n in omitted.items())
+    return text + (f"\n(Results trimmed for length -- {note}. The full result is shown to the user "
+                   "below your text; do not present the rows above as the complete list.)" if note else
+                   "\n(Results trimmed for length.)")
+
 class Orchestrator:
     def __init__(self, db: Session, events: EventSink = NULL):
         # `events` is how this pipeline reports its progress. The default sink
@@ -465,7 +529,7 @@ RULES:
                 "text": answer_text,
                 "data": {"sources": sources},
                 "plan": {"analysis": "document_rag"},
-                "evidence": "Answered from the document library using semantic search. "
+                "evidence": "Answered from the document library. "
                             + "Sources: " + "; ".join(s["label"] for s in sources) + ".",
                 "audit_metadata": {
                     "execution_mode": "Document RAG",
@@ -536,9 +600,10 @@ RULES:
 
 Dataset: {dataset_label}
 Analysis Plan: {plan_str}
-Data Results: {json.dumps(data, default=str)}
+Data Results: {_results_for_prompt(data)}
 
-If the Analysis Plan has a `period`, state the exact date range the figures cover."""
+If the Analysis Plan has a `period`, state the exact date range the figures cover.
+Describe the figures only as what the Analysis Plan selects. If the question names an account, department, counterparty or period that the plan's filters and period do not restrict to, say plainly that the figures cover all of those rows, not only the one asked about -- never label an unfiltered total with the name from the question.{_count_note(plan_repr)}"""
         return [
             {"role": "system", "content": build_system_prompt(self.db, data_source, dataset_label)},
             {"role": "user", "content": user_content},

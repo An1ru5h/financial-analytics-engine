@@ -240,7 +240,7 @@ class QueryExecutor:
             if not date_field:
                 raise PlanValidationError("Trend analysis needs a date field on the dataset.")
             m = self._month_expr(tbl.c[date_field]).label("month")
-            stmt = select(m, self._agg(tbl, plan))
+            stmt = select(m, self._agg(tbl, plan)).select_from(tbl)
             if conds:
                 stmt = stmt.where(and_(*conds))
             stmt = stmt.group_by(m).order_by(m)
@@ -250,7 +250,10 @@ class QueryExecutor:
         grouping = plan.group_by or []
         grp_cols = [tbl.c[g] for g in grouping]
         agg = self._agg(tbl, plan)
-        stmt = select(*grp_cols, agg) if grp_cols else select(agg)
+        # select_from: count(*) names no column, so with no filter or grouping
+        # the statement had no FROM at all -- "SELECT count(*)" -- which returns
+        # 1 on every database. "How many transactions are there?" answered 1.
+        stmt = (select(*grp_cols, agg) if grp_cols else select(agg)).select_from(tbl)
         if conds:
             stmt = stmt.where(and_(*conds))
         if grp_cols:

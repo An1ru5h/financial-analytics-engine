@@ -627,18 +627,22 @@ function App() {
     // The answer is built up in a plain object and copied into state. Keeping
     // the working copy outside React avoids reading stale state on every one
     // of what may be hundreds of token events.
-    const draft = { role: 'assistant', content: '', isStreaming: true, question: text };
-    let appended = false;
+    const draftId = `a_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const draft = { role: 'assistant', content: '', isStreaming: true, question: text, draftId };
     let sawAnyEvent = false;
 
+    // Replace the answer if it is already in the list, else add it. Decided
+    // inside the updater, from the list itself: React runs updaters later, so
+    // a flag set after setMessages() was already true when the first one ran,
+    // and that first update overwrote the user's own question.
     const sync = () => {
       setMessages((prev) => {
+        const i = prev.findIndex((m) => m.draftId === draftId);
+        if (i === -1) return [...prev, { ...draft }];
         const next = [...prev];
-        if (appended) next[next.length - 1] = { ...draft };
-        else next.push({ ...draft });
+        next[i] = { ...draft };
         return next;
       });
-      appended = true;
     };
 
     // ChatMessage is memoised and renders markdown, so a setState per token

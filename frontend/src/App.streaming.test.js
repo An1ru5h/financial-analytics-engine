@@ -182,3 +182,23 @@ describe('a streamed answer', () => {
     expect(chatPostCalls()).toHaveLength(0);
   });
 });
+
+describe("the user's own question", () => {
+  it('stays on screen once the answer starts arriving', async () => {
+    // Several events land before React applies the first update. The first
+    // update used to overwrite the last message -- the question -- instead
+    // of adding the answer after it.
+    apiStream.mockImplementation(async (url, { onEvent }) => {
+      onEvent({ type: 'stage', stage: 'routing', status: 'started' });
+      onEvent({ type: 'plan', plan: ANSWER.plan });
+      onEvent({ type: 'done', ...ANSWER });
+    });
+
+    render(<App />);
+    ask('Why is opex up?');
+
+    expect(await screen.findByText(/Operating expenses are over budget/)).toBeInTheDocument();
+    const bubbles = screen.getAllByText('Why is opex up?').filter((el) => el.closest('.bg-blue-600'));
+    expect(bubbles).toHaveLength(1);
+  });
+});

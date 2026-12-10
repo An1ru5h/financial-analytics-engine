@@ -66,8 +66,12 @@ services:
         sync: false
       - key: QBO_REDIRECT_URI
         sync: false
+      # sandbox with Development keys, production with Production keys. Set in
+      # the dashboard alongside the keys so the two can't disagree; a fixed
+      # value here would put production keys back on sandbox at the next
+      # blueprint sync.
       - key: QBO_ENVIRONMENT
-        value: sandbox
+        sync: false
       # Optional: full Firebase Admin verification (service-account JSON).
       # Without it the backend falls back to Google tokeninfo + aud/iss/exp checks.
       - key: FIREBASE_CREDENTIALS_JSON

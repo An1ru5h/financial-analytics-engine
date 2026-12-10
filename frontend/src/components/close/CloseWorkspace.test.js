@@ -186,10 +186,11 @@ test('workflow library opens available workflows only', () => {
   screen.getAllByRole('button', { name: 'Soon' }).forEach((b) => expect(b).toBeDisabled());
 });
 
-test('home shows why current tools fall short', () => {
-  render(<SuggestedPrompts onSelectPrompt={() => {}} onOpenWorkflow={() => {}} onBrowseWorkflows={() => {}} />);
-  expect(screen.getByText("Why current tools don't fix it")).toBeInTheDocument();
-  expect(screen.getByText(/can't prove a single figure/)).toBeInTheDocument();
+test('the empty chat offers starter questions that send a prompt', () => {
+  const onSelect = jest.fn();
+  render(<SuggestedPrompts onSelectPrompt={onSelect} />);
+  fireEvent.click(screen.getByRole('button', { name: /Budget vs actuals by department/ }));
+  expect(onSelect).toHaveBeenCalledWith('Show actual vs budget by department for 2026');
 });
 
 

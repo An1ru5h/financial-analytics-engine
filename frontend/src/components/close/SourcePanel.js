@@ -9,6 +9,9 @@ const KIND_LABEL = {
   check: 'Tie-out check',
   exception: 'Exception',
   match: 'Bank match',
+  tieout: 'Tie-out figure',
+  flag: 'Exception rule',
+  driver: 'Variance driver',
 };
 
 /**

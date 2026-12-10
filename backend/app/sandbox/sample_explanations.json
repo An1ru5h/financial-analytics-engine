@@ -1,0 +1,142 @@
+{
+  "33d6041104629b2dffc476167bf8267c99726e35c77d7d111d1f1e9291a9f2ab": {
+    "cited_txn_ids": [
+      "Retail|BILL-R-1008",
+      "Retail|BILL-R-1018",
+      "Retail|BILL-R-1033",
+      "Retail|BILL-R-1034"
+    ],
+    "model": "openai/gpt-oss-120b",
+    "text": "The Marketing spend in Nov\u202f2026 was A$22,200 versus a budget of A$4,500, creating a variance of A$17,700 (393.3%). A confirmed driver is Supplier\u202f001 spending A$22,200 in Nov versus A$4,000 in Oct, contributing A$18,200 to the increase. It is also likely that the Black\u202fFriday marketing campaign of about A$18k, approved after the budget, added to the same impact.",
+    "variance": "Retail|2026-11|6200"
+  },
+  "354e13bd055d717a019f5011151ea00066d9260cf0ab2dc464efb4b8c12eb17f": {
+    "cited_txn_ids": [
+      "Logistics|BILL-L-1001",
+      "Logistics|BILL-L-1002",
+      "Logistics|BILL-L-1003",
+      "Logistics|BILL-L-1004",
+      "Logistics|BILL-L-1010",
+      "Logistics|BILL-L-1011",
+      "Logistics|BILL-L-1012",
+      "Logistics|BILL-L-1013",
+      "Logistics|BILL-L-1027"
+    ],
+    "model": "openai/gpt-oss-120b",
+    "text": "The fuel expense in Nov\u202f2026 was A$14,985.48, exceeding the budget of A$8,600 by A$6,385.48. This variance is confirmed by a higher spend with Supplier\u202f011 (A$14,985 in Nov vs A$8,618 in Oct), contributing an impact of A$6,367.43. It is also likely due to a bulk diesel purchase ahead of the peak season.",
+    "variance": "Logistics|2026-11|6500"
+  },
+  "5f81516719eeba90464763752cdbde52f4cac117d189e7e8cc1939835b2d0d46": {
+    "cited_txn_ids": [
+      "Retail|BILL-R-1011",
+      "Retail|BILL-R-1012",
+      "Retail|BILL-R-1013",
+      "Retail|BILL-R-1014",
+      "Retail|BILL-R-1015",
+      "Retail|BILL-R-1016",
+      "Retail|BILL-R-1021",
+      "Retail|BILL-R-1022",
+      "Retail|BILL-R-1023",
+      "Retail|BILL-R-1024",
+      "Retail|BILL-R-1025",
+      "Retail|BILL-R-1026",
+      "Retail|BILL-R-1027",
+      "Retail|BILL-R-1028"
+    ],
+    "model": "openai/gpt-oss-120b",
+    "text": "The month\u2011on\u2011month increase in Cost of Goods Sold of A$34,460.90 is driven by higher purchases from Supplier\u202f012 (A$65,838 vs A$48,452) and Supplier\u202f005 (A$66,337 vs A$49,262), which added A$17,385.78 and A$17,075.12 respectively \u2013 both Confirmed impacts. Additionally, a likely seasonal stocking increase, as noted in your budget assumptions, contributed the same total impact. These drivers together explain the variance.",
+    "variance": "Retail|2026-12|5000"
+  },
+  "9cfd0805f8accfc85d946dc0501a9f73cb7842e6cae53e31cba4401561a3fc1e": {
+    "cited_txn_ids": [
+      "Wholesale|INV-W-1069",
+      "Wholesale|INV-W-1024",
+      "Wholesale|INV-W-1032",
+      "Wholesale|INV-W-1040",
+      "Wholesale|INV-W-1046",
+      "Wholesale|INV-W-1054",
+      "Wholesale|INV-W-1062",
+      "Wholesale|INV-W-1067",
+      "Wholesale|INV-W-1068",
+      "Wholesale|INV-W-1026",
+      "Wholesale|INV-W-1034",
+      "Wholesale|INV-W-1042",
+      "Wholesale|INV-W-1048",
+      "Wholesale|INV-W-1056",
+      "Wholesale|INV-W-1064"
+    ],
+    "model": "openai/gpt-oss-120b",
+    "text": "The variance of A$35,868.7 is driven positively by Customer\u202f005\u2019s one\u2011off A$38,500 order (likely the hotel group mentioned) and a modest increase from Customer\u202f011 of A$3,713.34, while it is offset by lower sales from Customer\u202f017 of A$\u201117,914.05 and a duplicate invoice flag for Customer\u202f017 of A$\u20118,460.0.",
+    "variance": "Wholesale|2026-12|4000"
+  },
+  "afef6594232505ce850e5c7b7dd62ff663a982bf985d7dcf02dc140ada320d90": {
+    "cited_txn_ids": [
+      "Logistics|BILL-L-1010",
+      "Logistics|BILL-L-1011",
+      "Logistics|BILL-L-1012",
+      "Logistics|BILL-L-1013",
+      "Logistics|BILL-L-1018",
+      "Logistics|BILL-L-1019",
+      "Logistics|BILL-L-1020",
+      "Logistics|BILL-L-1021",
+      "Logistics|BILL-L-1027"
+    ],
+    "model": "openai/gpt-oss-120b",
+    "text": "The fuel spend in Dec\u202f2026 fell sharply versus Nov\u202f2026, driven by a confirmed reduction in Supplier\u202f011 purchases to A$8,512 from A$14,985, lowering spend by A$6,473.79. It is also likely that November\u2019s higher spend was inflated by a bulk diesel purchase ahead of peak season.",
+    "variance": "Logistics|2026-12|6500"
+  },
+  "c6f3fdf8ec37982b06fcac4ca2d7fd3462b4796632e10643da94b3b31bd298bd": {
+    "cited_txn_ids": [
+      "Retail|SR-R-1038",
+      "Retail|SR-R-1039",
+      "Retail|SR-R-1040",
+      "Retail|SR-R-1041",
+      "Retail|SR-R-1042",
+      "Retail|SR-R-1043",
+      "Retail|SR-R-1044",
+      "Retail|SR-R-1045",
+      "Retail|SR-R-1046",
+      "Retail|SR-R-1047",
+      "Retail|SR-R-1075",
+      "Retail|SR-R-1076",
+      "Retail|SR-R-1048",
+      "Retail|SR-R-1049",
+      "Retail|SR-R-1050",
+      "Retail|SR-R-1051",
+      "Retail|SR-R-1052",
+      "Retail|SR-R-1053",
+      "Retail|SR-R-1054",
+      "Retail|SR-R-1055",
+      "Retail|SR-R-1056",
+      "Retail|SR-R-1057",
+      "Retail|SR-R-1085",
+      "Retail|SR-R-1086",
+      "Retail|SR-R-1058",
+      "Retail|SR-R-1059",
+      "Retail|SR-R-1060",
+      "Retail|SR-R-1061",
+      "Retail|SR-R-1062",
+      "Retail|SR-R-1063",
+      "Retail|SR-R-1064",
+      "Retail|SR-R-1065",
+      "Retail|SR-R-1066",
+      "Retail|SR-R-1067",
+      "Retail|SR-R-1095",
+      "Retail|SR-R-1096"
+    ],
+    "model": "openai/gpt-oss-120b",
+    "text": "The December sales beat budget by A$31,743.45, primarily due to confirmed higher sales to Customers 013, 014 and 015, each contributing roughly A$18,900\u2013A$19,000 versus November. This uplift aligns with the seasonal peak in December, which is likely to add further demand.",
+    "variance": "Retail|2026-12|4100"
+  },
+  "faf21de98927ad82b0b359e239f6f5cfe1d3ceb529060a55a1bd3d8da30c285d": {
+    "cited_txn_ids": [
+      "Retail|BILL-R-1018",
+      "Retail|BILL-R-1030",
+      "Retail|BILL-R-1033",
+      "Retail|BILL-R-1034"
+    ],
+    "model": "openai/gpt-oss-120b",
+    "text": "The -A$18,200 variance versus the prior month is driven by a confirmed drop in Supplier\u202f001 spend from A$22,200 in Nov to A$4,000 in Dec, and likely by the Black\u202fFriday marketing campaign in November of about A$18k that was approved after the budget was set. The -A$100 variance versus the budget reflects a modest under\u2011spend in Dec.",
+    "variance": "Retail|2026-12|6200"
+  }
+}

@@ -3,10 +3,12 @@ import './index.css';
 import SuggestedPrompts from './components/SuggestedPrompts';
 import ChatMessage from './components/ChatMessage';
 import DatabaseInterface from './components/DatabaseInterface';
-import { DataCloudIcon } from './components/DataCloudIcons';
 import InviteModal from './components/InviteModal';
 import ApiKeysModal from './components/ApiKeysModal';
 import SidwellLogo from './components/SidwellLogo';
+import CommandPalette from './components/CommandPalette';
+import PageHeader from './components/PageHeader';
+import { NavIcon, navGroups } from './components/nav';
 import ConversationItem from './components/ConversationItem';
 import ConversationMenu from './components/ConversationMenu';
 import RenameModal from './components/RenameModal';
@@ -18,6 +20,7 @@ import WorkflowLibrary from './components/close/WorkflowLibrary';
 import CloseWorkspace from './components/close/CloseWorkspace';
 import ConsolidationWorkspace from './components/consolidation/ConsolidationWorkspace';
 import DocumentLibrary from './components/documents/DocumentLibrary';
+import SandboxFlow from './components/sandbox/SandboxFlow';
 import useActivityFeed from './hooks/useActivityFeed';
 import useServerWakeup, { SLOW_AFTER_MS } from './hooks/useServerWakeup';
 import { onAuthUserChange, completeCustomTokenSignIn, logOut } from './firebase';
@@ -57,7 +60,7 @@ function App() {
   const [canStop, setCanStop] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isHovered, setIsHovered] = useState(false);
-  const [currentView, setCurrentView] = useState('chat'); // chat | database | workflows | close
+  const [currentView, setCurrentView] = useState('sandbox'); // sandbox | chat | database | workflows | close
   const [activeWorkflow, setActiveWorkflow] = useState(null);
   const [oauthResult, setOauthResult] = useState(null); // QuickBooks consent return
 
@@ -117,6 +120,19 @@ function App() {
 
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
   const [isApiKeysOpen, setIsApiKeysOpen] = useState(false);
+  const [isPaletteOpen, setIsPaletteOpen] = useState(false);
+
+  // Ctrl+K / ⌘K opens the switcher from anywhere.
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsPaletteOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   // Invite-link landing: no router in this app, so a plain pathname check.
   const [pendingInviteToken] = useState(() => {
@@ -788,6 +804,16 @@ function App() {
 
   const renderChatArea = (isMobileLayout = false) => (
     <div className="flex-1 flex flex-col relative bg-white min-w-0 h-full overflow-hidden">
+      <PageHeader
+        title="Ask Sidwell"
+        subtitle={currentConversation?.title || 'Ask about your numbers in plain English.'}
+        actions={messages.length > 0 && (
+          <button type="button" onClick={handleNewAnalysis}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 text-slate-800 hover:bg-slate-50">
+            <NavIcon name="plus" size={13} /> New chat
+          </button>
+        )}
+      />
       {/* Archived banner */}
       {currentConversation?.isArchived && (
         <div className="bg-amber-50 border-b border-amber-200/80 px-4 py-2.5 flex items-center justify-between text-xs text-amber-900 shrink-0 z-20">
@@ -818,7 +844,7 @@ function App() {
       )}
 
       {/* Messages / Canvas */}
-      <div className={`flex-1 overflow-y-auto ${isMobileLayout ? 'p-3 pb-28' : 'p-4 md:p-8 pb-32'}`}>
+      <div className={`flex-1 overflow-y-auto ${isMobileLayout ? 'p-3 pb-24' : 'p-4 md:p-6 pb-28'}`}>
         <div className={`${isMobileLayout ? 'w-full' : 'max-w-3xl mx-auto'} h-full flex flex-col`}>
           {messages.length === 0 ? (
             <SuggestedPrompts
@@ -826,7 +852,7 @@ function App() {
               onOpenWorkflow={handleOpenWorkflow}
             />
           ) : (
-            <div className={isMobileLayout ? 'pb-24' : 'pb-32'}>
+            <div className={isMobileLayout ? 'pb-20' : 'pb-24'}>
               {messages.map((msg, idx) => (
                 <ChatMessage
                   key={idx}
@@ -872,7 +898,7 @@ function App() {
       </div>
 
       {/* Input Area */}
-      <div className={`absolute bottom-0 left-0 right-0 bg-gradient-to-t from-white via-white/95 to-transparent ${isMobileLayout ? 'pt-4 pb-3 px-3' : 'pt-10 pb-6 px-4 md:px-8'}`}>
+      <div className={`absolute bottom-0 left-0 right-0 bg-gradient-to-t from-white via-white/95 to-transparent ${isMobileLayout ? 'pt-4 pb-3 px-3' : 'pt-8 pb-4 px-4 md:px-6'}`}>
         <div className={`${isMobileLayout ? 'w-full' : 'max-w-3xl mx-auto'} relative`}>
           <textarea
             value={inputValue}
@@ -880,16 +906,16 @@ function App() {
             onKeyDown={handleKeyDown}
             placeholder="Ask Sidwell..."
             aria-label="Ask Sidwell a question"
-            className={`w-full bg-white border border-gray-300 rounded-2xl ${isMobileLayout ? 'pl-3.5 pr-11 py-3 text-sm' : 'pl-4 pr-12 py-4 text-[15px]'} shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none overflow-hidden`}
+            className={`w-full bg-white border border-gray-300 rounded-2xl ${isMobileLayout ? 'pl-3.5 pr-11 py-3 text-sm' : 'pl-4 pr-12 py-3 text-sm'} shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none overflow-hidden`}
             rows={1}
-            style={{ minHeight: isMobileLayout ? '46px' : '56px' }}
+            style={{ minHeight: isMobileLayout ? '46px' : '48px' }}
           />
           {canStop ? (
             <button
               onClick={handleStopStreaming}
               aria-label="Stop generating"
               title="Stop generating"
-              className={`absolute ${isMobileLayout ? 'right-2.5 top-2.5 p-1.5' : 'right-3 top-3 p-2'} bg-slate-700 text-white rounded-xl hover:bg-slate-800 transition-colors`}
+              className={`absolute ${isMobileLayout ? 'right-2.5 top-2.5 p-1.5' : 'right-2.5 top-2.5 p-1.5'} bg-slate-700 text-white rounded-xl hover:bg-slate-800 transition-colors`}
             >
               <svg xmlns="http://www.w3.org/2000/svg" width={isMobileLayout ? "16" : "18"} height={isMobileLayout ? "16" : "18"} viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="6" width="12" height="12" rx="1.5" /></svg>
             </button>
@@ -899,7 +925,7 @@ function App() {
               disabled={!inputValue.trim() || isLoading}
               aria-label="Send message"
               title="Send message"
-              className={`absolute ${isMobileLayout ? 'right-2.5 top-2.5 p-1.5' : 'right-3 top-3 p-2'} bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:opacity-50 disabled:hover:bg-blue-600 transition-colors`}
+              className={`absolute ${isMobileLayout ? 'right-2.5 top-2.5 p-1.5' : 'right-2.5 top-2.5 p-1.5'} bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:opacity-50 disabled:hover:bg-blue-600 transition-colors`}
             >
               <svg xmlns="http://www.w3.org/2000/svg" width={isMobileLayout ? "16" : "18"} height={isMobileLayout ? "16" : "18"} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m22 2-7 20-4-9-9-4Z" /><path d="M22 2 11 13" /></svg>
             </button>
@@ -912,6 +938,125 @@ function App() {
         </div>
       </div>
     </div>
+  );
+
+  // One navigation, drawn in the desktop sidebar (collapsible) and the mobile
+  // drawer (always expanded). Both read navGroups(), so they list the same
+  // places in the same order.
+  const navGroupsList = navGroups({ consolidation: CONSOLIDATION_IN_NAV });
+  const renderNav = (expanded, inDrawer = false) => (
+    <nav aria-label="Main" className="px-2 flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col">
+      <button
+        type="button"
+        onClick={() => { setIsPaletteOpen(true); setIsMobileDrawerOpen(false); }}
+        title="Jump to a page or chat (Ctrl+K)"
+        className={`mb-3 w-full flex items-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-800 transition-colors ${expanded ? 'px-2.5 py-1.5 gap-2' : 'h-9 justify-center'}`}
+      >
+        <NavIcon name="search" size={14} />
+        {expanded && (
+          <>
+            <span className="text-xs">Jump to…</span>
+            <kbd className="ml-auto text-[10px] font-sans text-slate-400 border border-slate-200 rounded px-1">Ctrl K</kbd>
+          </>
+        )}
+      </button>
+
+      {navGroupsList.map((group, gi) => (
+        <div key={group.label} className="mb-3">
+          {expanded
+            ? <p className="px-2 mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">{group.label}</p>
+            : gi > 0 && <div className="mx-2 mb-2 border-t border-slate-200" />}
+          <div className="space-y-0.5">
+            {group.items.map((item) => {
+              const active = currentView === item.view || (item.view === 'close' && currentView === 'workflows');
+              return (
+                <button
+                  key={item.view}
+                  type="button"
+                  onClick={() => handleOpenView(item.view)}
+                  title={item.label}
+                  aria-current={active ? 'page' : undefined}
+                  className={`w-full flex items-center rounded-lg text-[13px] transition-colors ${expanded ? 'px-2 py-1.5 gap-2.5' : 'h-9 justify-center'} ${active
+                    ? 'bg-slate-200/80 text-slate-900 font-semibold'
+                    : 'text-slate-600 hover:bg-slate-200/50 hover:text-slate-900'}`}
+                >
+                  <NavIcon name={item.view} />
+                  {expanded && <span className="truncate">{item.label}</span>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+
+      {/* Chats */}
+      {expanded ? (
+        <div className="flex-1 flex flex-col min-h-0">
+          <div className="px-2 mb-1 flex items-center justify-between">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Recent chats</span>
+            <div className="flex items-center gap-2">
+              {conversations.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => { setIsDeleteAllModalOpen(true); setIsMobileDrawerOpen(false); }}
+                  className="text-[10px] font-medium text-slate-400 hover:text-rose-600"
+                  title="Delete all chats"
+                >
+                  Clear all
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleNewAnalysis}
+                className="p-0.5 rounded text-slate-500 hover:text-slate-900 hover:bg-slate-200/60"
+                title="New chat"
+                aria-label="New chat"
+              >
+                <NavIcon name="plus" size={14} />
+              </button>
+            </div>
+          </div>
+          <div className="space-y-0.5 overflow-y-auto flex-1 pr-0.5">
+            {activeConversations.length > 0 ? (
+              activeConversations.map((conv) => (
+                <ConversationItem
+                  key={conv.id}
+                  conversation={conv}
+                  isActive={currentView === 'chat' && currentConversationId === conv.id}
+                  isExpanded
+                  onSelect={handleSelectConversation}
+                  onOpenMenu={(c, pos) => setMenuState({ isOpen: true, conversation: c, position: pos })}
+                />
+              ))
+            ) : (
+              <p className="px-2 py-1 text-[11px] text-slate-400">No chats yet</p>
+            )}
+          </div>
+          {archivedConversations.length > 0 && (
+            <button
+              type="button"
+              onClick={() => { setIsArchivedModalOpen(true); setIsMobileDrawerOpen(false); }}
+              className="mt-1 mb-1 w-full flex items-center justify-between px-2 py-1 rounded-lg text-[11px] text-slate-500 hover:text-slate-800 hover:bg-slate-200/50"
+              title={`Archived chats (${archivedConversations.length})`}
+            >
+              <span>Archived chats</span>
+              <span className="text-[10px] font-semibold bg-slate-200 text-slate-600 px-1.5 rounded-full">{archivedConversations.length}</span>
+            </button>
+          )}
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={handleNewAnalysis}
+          className="w-full h-9 flex items-center justify-center rounded-lg text-slate-600 hover:bg-slate-200/50 hover:text-slate-900"
+          title="New chat"
+          aria-label="New chat"
+        >
+          <NavIcon name="plus" />
+        </button>
+      )}
+      {inDrawer && <div className="h-2" />}
+    </nav>
   );
 
   return (
@@ -936,210 +1081,47 @@ function App() {
         <div
           onMouseEnter={() => { if (!isSidebarOpen) setIsHovered(true); }}
           onMouseLeave={() => { if (!isSidebarOpen) setIsHovered(false); }}
-          className={`bg-slate-50/95 backdrop-blur-md border-r border-slate-200/80 hidden md:flex flex-col transition-[width,box-shadow,background-color] duration-500 ease-in-out overflow-hidden shrink-0 ${isExpanded ? 'w-64' : 'w-[68px]'
+          className={`bg-slate-50/95 backdrop-blur-md border-r border-slate-200/80 hidden md:flex flex-col transition-[width,box-shadow] duration-200 ease-out overflow-hidden shrink-0 ${isExpanded ? 'w-56' : 'w-14'
             } ${!isSidebarOpen && isHovered ? 'shadow-2xl z-30' : ''}`}
         >
           {/* Brand Header */}
-          <div className="h-16 px-4 border-b border-slate-200/60 flex items-center justify-between whitespace-nowrap overflow-hidden">
+          <div className="h-12 px-3 flex items-center justify-between whitespace-nowrap overflow-hidden shrink-0">
             <div className="flex items-center min-w-0">
               <div
                 onClick={() => { if (!isSidebarOpen) setIsSidebarOpen(true); }}
-                className="w-8 h-8 flex items-center justify-center shadow-xs shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
-                title={isSidebarOpen ? "Sidwell Finance" : "Click to pin sidebar"}
+                className="w-7 h-7 flex items-center justify-center shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
+                title={isSidebarOpen ? 'Sidwell' : 'Click to pin sidebar'}
               >
                 <SidwellLogo className="w-full h-full object-cover" />
               </div>
-              <div className={`transition-all duration-500 ease-in-out overflow-hidden ${isExpanded ? 'opacity-100 max-w-[120px] ml-2.5' : 'opacity-0 max-w-0 ml-0 pointer-events-none'}`}>
-                <span className="font-bold tracking-tight text-slate-900 text-base">SIDWELL</span>
-              </div>
+              {isExpanded && <span className="ml-2 font-bold tracking-tight text-slate-900 text-sm">SIDWELL</span>}
             </div>
-            <button
-              onClick={() => {
-                if (isSidebarOpen) {
-                  setIsSidebarOpen(false);
-                  setIsHovered(false);
-                } else {
-                  setIsSidebarOpen(true);
-                }
-              }}
-              className={`text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-200/60 transition-all duration-500 shrink-0 ${isExpanded ? 'opacity-100 scale-100' : 'opacity-0 scale-75 pointer-events-none'
-                }`}
-              title={isSidebarOpen ? "Collapse sidebar" : "Pin sidebar open"}
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`transition-transform duration-500 ${isSidebarOpen ? 'rotate-0' : 'rotate-180'}`}>
-                <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-                <line x1="9" y1="3" x2="9" y2="21" />
-              </svg>
-            </button>
-          </div>
-
-          {/* Action Button */}
-          <div className="p-3">
-            <button
-              onClick={handleNewAnalysis}
-              className={`w-full flex items-center text-sm font-medium rounded-xl transition-all duration-500 shadow-xs border overflow-hidden ${isExpanded ? 'p-2.5 justify-start' : 'h-10 justify-center'
-                } ${currentView === 'chat' && messages.length === 0
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-blue-500/20'
-                  : 'bg-white hover:bg-slate-100 text-slate-800 border-slate-200 hover:border-slate-300'
-                }`}
-              title="New Analysis"
-            >
-              <div className="w-5 h-5 flex items-center justify-center shrink-0">
-                <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14" /><path d="M5 12h14" /></svg>
-              </div>
-              <span className={`transition-all duration-500 ease-in-out whitespace-nowrap overflow-hidden text-left ${isExpanded ? 'opacity-100 max-w-[130px] ml-2' : 'opacity-0 max-w-0 ml-0 pointer-events-none'}`}>
-                New Analysis
-              </span>
-            </button>
-          </div>
-
-          {/* Navigation & Recent History */}
-          <div className="px-3 flex-1 overflow-y-auto overflow-x-hidden flex flex-col space-y-5">
-            <div className="space-y-1">
+            {isExpanded && (
               <button
-                onClick={() => setCurrentView('chat')}
-                className={`w-full flex items-center rounded-xl transition-all duration-300 overflow-hidden ${isExpanded ? 'p-2 space-x-3 text-left' : 'h-10 justify-center'
-                  } ${currentView === 'chat'
-                    ? 'bg-slate-200/80 text-slate-900 font-semibold'
-                    : 'text-slate-600 hover:bg-slate-200/50 hover:text-slate-900'
-                  }`}
-                title="Ask Sidwell"
+                onClick={() => {
+                  if (isSidebarOpen) {
+                    setIsSidebarOpen(false);
+                    setIsHovered(false);
+                  } else {
+                    setIsSidebarOpen(true);
+                  }
+                }}
+                className="text-slate-400 hover:text-slate-700 p-1 rounded-md hover:bg-slate-200/60 transition-colors shrink-0"
+                title={isSidebarOpen ? 'Collapse sidebar' : 'Pin sidebar open'}
+                aria-label={isSidebarOpen ? 'Collapse sidebar' : 'Pin sidebar open'}
               >
-                <div className="w-5 h-5 flex items-center justify-center shrink-0">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
-                </div>
-                <span className={`text-sm whitespace-nowrap overflow-hidden transition-all duration-500 ${isExpanded ? 'opacity-100 max-w-[150px]' : 'opacity-0 max-w-0 pointer-events-none'}`}>
-                  Ask Sidwell
-                </span>
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`transition-transform duration-300 ${isSidebarOpen ? 'rotate-0' : 'rotate-180'}`}>
+                  <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+                  <line x1="9" y1="3" x2="9" y2="21" />
+                </svg>
               </button>
-
-              {[
-                {
-                  view: 'documents',
-                  label: 'Documents',
-                  icon: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></>,
-                },
-                {
-                  view: 'close',
-                  label: 'Monthly close',
-                  icon: <><rect x="3" y="4" width="18" height="17" rx="2" /><path d="M3 9h18M8 2v4M16 2v4" /></>,
-                },
-                ...(CONSOLIDATION_IN_NAV ? [{
-                  view: 'consolidation',
-                  label: 'Consolidation',
-                  icon: <><circle cx="6" cy="6" r="3" /><circle cx="18" cy="6" r="3" /><circle cx="12" cy="18" r="3" /><path d="M8 8l3 7M16 8l-3 7" /></>,
-                }] : []),
-              ].map((item) => (
-                <button
-                  key={item.view}
-                  onClick={() => handleOpenView(item.view)}
-                  className={`w-full flex items-center rounded-xl transition-all duration-300 overflow-hidden ${isExpanded ? 'p-2 space-x-3 text-left' : 'h-10 justify-center'
-                    } ${currentView === item.view
-                      ? 'bg-slate-200/80 text-slate-900 font-semibold'
-                      : 'text-slate-600 hover:bg-slate-200/50 hover:text-slate-900'
-                    }`}
-                  title={item.label}
-                >
-                  <div className="w-5 h-5 flex items-center justify-center shrink-0">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{item.icon}</svg>
-                  </div>
-                  <span className={`text-sm whitespace-nowrap overflow-hidden transition-all duration-500 ${isExpanded ? 'opacity-100 max-w-[150px]' : 'opacity-0 max-w-0 pointer-events-none'}`}>
-                    {item.label}
-                  </span>
-                </button>
-              ))}
-
-              <button
-                onClick={() => setCurrentView('database')}
-                className={`w-full flex items-center rounded-xl transition-all duration-300 overflow-hidden ${isExpanded ? 'p-2 space-x-3 text-left' : 'h-10 justify-center'
-                  } ${currentView === 'database'
-                    ? 'bg-slate-200/80 text-slate-900 font-semibold'
-                    : 'text-slate-600 hover:bg-slate-200/50 hover:text-slate-900'
-                  }`}
-                title="Data Sources"
-              >
-                <div className="w-5 h-5 flex items-center justify-center shrink-0">
-                  <DataCloudIcon size={18} />
-                </div>
-                <div className={`flex items-center justify-between flex-1 overflow-hidden transition-all duration-500 ${isExpanded ? 'opacity-100 max-w-[150px]' : 'opacity-0 max-w-0 pointer-events-none'}`}>
-                  <span className="text-sm whitespace-nowrap">Data Sources</span>
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0 ml-1.5"></span>
-                </div>
-              </button>
-            </div>
-
-            {/* Conversations List */}
-            <div className="flex-1 flex flex-col min-h-0">
-              <div className={`text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2 px-2 flex items-center justify-between transition-all duration-500 overflow-hidden ${isExpanded ? 'opacity-100 max-h-6' : 'opacity-0 max-h-0 pointer-events-none'}`}>
-                <span>Recent Investigations</span>
-                <div className="flex items-center gap-2">
-                  {activeConversations.length > 0 && (
-                    <span className="text-[10px] font-normal text-slate-400">
-                      {activeConversations.length}
-                    </span>
-                  )}
-                  {conversations.length > 0 && (
-                    <button
-                      onClick={() => setIsDeleteAllModalOpen(true)}
-                      className="text-[10px] font-semibold normal-case tracking-normal text-slate-400 hover:text-rose-600 transition-colors"
-                      title="Delete all chats"
-                    >
-                      Clear all
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="space-y-1 overflow-y-auto flex-1 pr-1">
-                {activeConversations.length > 0 ? (
-                  activeConversations.map((conv) => (
-                    <ConversationItem
-                      key={conv.id}
-                      conversation={conv}
-                      isActive={currentView === 'chat' && currentConversationId === conv.id}
-                      isExpanded={isExpanded}
-                      onSelect={handleSelectConversation}
-                      onOpenMenu={(c, pos) => setMenuState({ isOpen: true, conversation: c, position: pos })}
-                    />
-                  ))
-                ) : (
-                  <div className={`px-2 py-3 text-center transition-all duration-500 ${isExpanded ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
-                    <p className="text-[11px] text-slate-400 italic">No recent investigations</p>
-                  </div>
-                )}
-              </div>
-
-              {/* Archived chats button */}
-              {archivedConversations.length > 0 && (
-                <div className="pt-2 border-t border-slate-200/50 mt-1">
-                  <button
-                    onClick={() => setIsArchivedModalOpen(true)}
-                    className={`w-full flex items-center rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-200/50 transition-colors ${
-                      isExpanded ? 'px-2.5 py-1.5 justify-between' : 'h-9 justify-center'
-                    }`}
-                    title={`Archived chats (${archivedConversations.length})`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-slate-400">
-                        <rect width="20" height="5" x="2" y="3" rx="1" />
-                        <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" />
-                        <path d="M10 12h4" />
-                      </svg>
-                      {isExpanded && <span className="text-xs font-medium truncate">Archived chats</span>}
-                    </div>
-                    {isExpanded && (
-                      <span className="text-[10px] font-semibold bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded-full">
-                        {archivedConversations.length}
-                      </span>
-                    )}
-                  </button>
-                </div>
-              )}
-            </div>
+            )}
           </div>
+
+          {renderNav(isExpanded)}
 
           {/* User Account / Profile Footer */}
-          <div className="p-3 border-t border-slate-200/60">
+          <div className="p-2 border-t border-slate-200/60">
             <div className="relative">
               <button
                 onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
@@ -1266,6 +1248,8 @@ function App() {
             <ConsolidationWorkspace />
           ) : currentView === 'documents' ? (
             <DocumentLibrary />
+          ) : currentView === 'sandbox' ? (
+            <SandboxFlow canUseOwnFiles={Boolean(user || me)} onRequestSignIn={() => setIsAuthModalOpen(true)} />
           ) : (
             renderChatArea(isSmallScreen)
           )}
@@ -1282,148 +1266,29 @@ function App() {
           />
 
           {/* Drawer Panel */}
-          <div className="relative w-72 max-w-[80vw] bg-white h-full shadow-2xl flex flex-col z-10 animate-in slide-in-from-left duration-300">
+          <div className="relative w-64 max-w-[80vw] bg-slate-50 h-full shadow-2xl flex flex-col z-10 animate-in slide-in-from-left duration-300">
             {/* Header */}
-            <div className="h-16 px-4 border-b border-slate-100 flex items-center justify-between">
-              <div className="flex items-center space-x-2.5">
-                <div className="w-8 h-8 flex items-center justify-center shadow-xs">
+            <div className="h-12 px-3 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 flex items-center justify-center">
                   <SidwellLogo className="w-full h-full object-cover" />
                 </div>
-                <div>
-                  <span className="font-bold tracking-tight text-slate-900 text-base block leading-none">SIDWELL</span>
-                  <span className="text-[10px] text-slate-400 font-medium">Financial Intelligence</span>
-                </div>
+                <span className="font-bold tracking-tight text-slate-900 text-sm">SIDWELL</span>
               </div>
               <button
                 onClick={() => setIsMobileDrawerOpen(false)}
                 className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition"
                 title="Close menu"
+                aria-label="Close menu"
               >
-                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <line x1="18" y1="6" x2="6" y2="18" />
                   <line x1="6" y1="6" x2="18" y2="18" />
                 </svg>
               </button>
             </div>
 
-            {/* New Analysis Action */}
-            <div className="p-3">
-              <button
-                onClick={handleNewAnalysis}
-                className="w-full flex items-center gap-2 px-3 py-2.5 text-sm font-semibold rounded-xl bg-blue-600 text-white shadow-xs hover:bg-blue-700 transition"
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M12 5v14" /><path d="M5 12h14" />
-                </svg>
-                <span>New Analysis</span>
-              </button>
-            </div>
-
-            {/* Nav List */}
-            <div className="px-3 flex-1 overflow-y-auto space-y-4">
-              <div className="space-y-1">
-                <span className="px-2 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Workspace</span>
-                <button
-                  onClick={() => { setCurrentView('chat'); setIsMobileDrawerOpen(false); }}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition ${currentView === 'chat'
-                      ? 'bg-slate-100 text-slate-900 font-semibold'
-                      : 'text-slate-600 hover:bg-slate-50'
-                    }`}
-                >
-                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                  </svg>
-                  <span>Ask Sidwell</span>
-                </button>
-
-                {[
-                  { view: 'documents', label: 'Documents' },
-                  { view: 'close', label: 'Monthly close' },
-                  { view: 'consolidation', label: 'Consolidation' },
-                ].map((item) => (
-                  <button
-                    key={item.view}
-                    onClick={() => { handleOpenView(item.view); setIsMobileDrawerOpen(false); }}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition ${currentView === item.view
-                        ? 'bg-slate-100 text-slate-900 font-semibold'
-                        : 'text-slate-600 hover:bg-slate-50'
-                      }`}
-                  >
-                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      {item.view === 'documents'
-                        ? <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></>
-                        : item.view === 'close'
-                        ? <><rect x="3" y="4" width="18" height="17" rx="2" /><path d="M3 9h18M8 2v4M16 2v4" /></>
-                        : item.view === 'consolidation'
-                        ? <><circle cx="6" cy="6" r="3" /><circle cx="18" cy="6" r="3" /><circle cx="12" cy="18" r="3" /><path d="M8 8l3 7M16 8l-3 7" /></>
-                        : <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><path d="M17.5 14v7M14 17.5h7" /></>}
-                    </svg>
-                    <span>{item.label}</span>
-                  </button>
-                ))}
-
-                <button
-                  onClick={() => { setCurrentView('database'); setIsMobileDrawerOpen(false); }}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition ${currentView === 'database'
-                      ? 'bg-slate-100 text-slate-900 font-semibold'
-                      : 'text-slate-600 hover:bg-slate-50'
-                    }`}
-                >
-                  <div className="flex items-center gap-2.5">
-                    <DataCloudIcon size={16} />
-                    <span>Data Sources</span>
-                  </div>
-                  <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                </button>
-              </div>
-
-              {/* Recent Investigations (mobile) */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between px-2">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Recent Investigations</span>
-                  <div className="flex items-center gap-3">
-                    {archivedConversations.length > 0 && (
-                      <button
-                        onClick={() => {
-                          setIsArchivedModalOpen(true);
-                          setIsMobileDrawerOpen(false);
-                        }}
-                        className="text-[10px] text-blue-600 hover:underline font-medium"
-                      >
-                        Archived ({archivedConversations.length})
-                      </button>
-                    )}
-                    {conversations.length > 0 && (
-                      <button
-                        onClick={() => {
-                          setIsDeleteAllModalOpen(true);
-                          setIsMobileDrawerOpen(false);
-                        }}
-                        className="text-[10px] text-slate-500 hover:text-rose-600 font-medium"
-                      >
-                        Clear all
-                      </button>
-                    )}
-                  </div>
-                </div>
-                {activeConversations.length > 0 ? (
-                  <div className="space-y-1">
-                    {activeConversations.map((conv) => (
-                      <ConversationItem
-                        key={conv.id}
-                        conversation={conv}
-                        isActive={currentView === 'chat' && currentConversationId === conv.id}
-                        isExpanded={true}
-                        onSelect={handleSelectConversation}
-                        onOpenMenu={(c, pos) => setMenuState({ isOpen: true, conversation: c, position: pos })}
-                      />
-                    ))}
-                  </div>
-                ) : (
-                  <p className="px-3 text-xs italic text-slate-400 py-1">No active investigations</p>
-                )}
-              </div>
-            </div>
+            {renderNav(true, true)}
 
             {/* Footer User Auth */}
             <div className="p-3 border-t border-slate-100">
@@ -1573,6 +1438,16 @@ function App() {
         onOpenConversation={handleSelectConversation}
         onUnarchiveConversation={handleUnarchiveConversation}
         onDeleteConversation={(conv) => setDeleteModal({ isOpen: true, conversation: conv })}
+      />
+
+      <CommandPalette
+        isOpen={isPaletteOpen}
+        onClose={() => setIsPaletteOpen(false)}
+        groups={navGroupsList}
+        conversations={activeConversations}
+        onGo={(view) => (view === 'new-chat' ? handleNewAnalysis() : handleOpenView(view))}
+        onOpenChat={handleSelectConversation}
+        onAsk={(q) => { handleOpenView('chat'); handleSendMessage(q); }}
       />
 
       {/* Floating Action Toast */}

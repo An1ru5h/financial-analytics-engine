@@ -158,10 +158,11 @@ def tie_out_checks(
 MATCH_WINDOW_DAYS = 5
 
 
-def reconcile_bank(ledger_postings: List[dict], statement: dict, book_closing: float) -> dict:
+def reconcile_bank(ledger_postings: List[dict], statement: dict, book_closing: float,
+                   window_days: int = MATCH_WINDOW_DAYS) -> dict:
     """Match each ledger posting to one bank line with the same amount, dated
-    0–5 days after it (closest first). What's left on either side is an
-    outstanding item or something the books don't have yet."""
+    0–window_days days after it (closest first). What's left on either side is
+    an outstanding item or something the books don't have yet."""
     bank_lines = sorted(statement["lines"], key=lambda b: (b["date"], b["id"]))
     used = set()
     matched, unmatched_ledger = [], []
@@ -172,7 +173,7 @@ def reconcile_bank(ledger_postings: List[dict], statement: dict, book_closing: f
             if b["id"] in used or not same(b["amount"], p["amount"] or 0.0):
                 continue
             days = (date.fromisoformat(b["date"]) - pdate).days
-            if 0 <= days <= MATCH_WINDOW_DAYS and (best is None or days < best[1]):
+            if 0 <= days <= window_days and (best is None or days < best[1]):
                 best = (b, days)
         if best:
             used.add(best[0]["id"])
@@ -198,7 +199,7 @@ def reconcile_bank(ledger_postings: List[dict], statement: dict, book_closing: f
         "matched": matched,
         "unmatched_ledger": unmatched_ledger,
         "unmatched_bank": unmatched_bank,
-        "match_rule": f"Same amount, bank date 0–{MATCH_WINDOW_DAYS} days after the ledger date, closest first.",
+        "match_rule": f"Same amount, bank date 0–{window_days} days after the ledger date, closest first.",
     }
 
 

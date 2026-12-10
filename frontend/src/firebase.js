@@ -49,7 +49,10 @@ const AUTH_ERROR_MESSAGES = {
   'auth/cancelled-popup-request': 'Sign-in was cancelled.',
   'auth/network-request-failed': 'Network error — check your connection and try again.',
   'auth/user-disabled': 'This account has been disabled. Contact support for help.',
-  'auth/invalid-custom-token': 'Your sign-in link is invalid or has expired. Please request a new one.',
+  'auth/unauthorized-domain': `Google sign-in isn't enabled for ${typeof window !== 'undefined' ? window.location.hostname : 'this site'}. ` +
+    'Add it under Firebase console → Authentication → Settings → Authorized domains.',
+  'auth/operation-not-allowed': 'This sign-in method is turned off. Enable it under Firebase console → Authentication → Sign-in method.',
+  'auth/invalid-custom-token':'Your sign-in link is invalid or has expired. Please request a new one.',
   'auth/custom-token-mismatch': 'Your sign-in link is invalid or has expired. Please request a new one.',
 };
 
@@ -58,7 +61,8 @@ function friendlyAuthError(error) {
   if (code && AUTH_ERROR_MESSAGES[code]) return AUTH_ERROR_MESSAGES[code];
   const raw = (error && error.message) || '';
   const cleaned = raw.replace(/^Firebase:\s*/, '').replace(/\s*\(auth\/[^)]+\)\.?$/, '').trim();
-  return cleaned || 'Something went wrong. Please try again.';
+  if (cleaned && cleaned !== 'Error') return cleaned;
+  return code ? `Sign-in failed (${code}). Please try again.` : 'Something went wrong. Please try again.';
 }
 
 /**

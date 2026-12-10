@@ -4,6 +4,7 @@ Turns a natural-language question into an AnalysisPlan, constrained by the
 selected dataset's real, registered schema (field names + semantic roles +
 sampled dimension values + date range). No hard-coded business vocabulary.
 """
+import re
 import logging
 import os
 import time
@@ -191,6 +192,7 @@ def generate_plan(
             plan = completion.choices[0].message.parsed
             if plan is None:
                 raise ValueError("planner returned no parsed plan")
+            infer_group_by(question, plan, getattr(executor, "dimensions", list))
             events.stage(
                 "planning", DONE,
                 ms=int((time.perf_counter() - started) * 1000),
@@ -202,6 +204,7 @@ def generate_plan(
 
     logger.warning("planner LLM exhausted %d attempts; using heuristic plan", PLANNER_ATTEMPTS)
     plan = _heuristic_plan(executor, question)
+    infer_group_by(question, plan, getattr(executor, "dimensions", list))
     # used_fallback has always been returned to the caller and buried in a
     # parenthetical in the prose. As a stage detail it is finally visible at
     # the moment it happens: the model did not understand the question, and a
@@ -212,3 +215,27 @@ def generate_plan(
         detail={"attempts": PLANNER_ATTEMPTS, "analysis": plan.analysis, "used_fallback": True},
     )
     return plan, True
+
+
+def infer_group_by(question: str, plan, dimensions) -> None:
+    """Group a ranking/breakdown by the column the question names, if the
+    planner left grouping out.
+
+    "Which department spent the most?" was planned as a ranking with no
+    group_by: one overall total came back, and the explanation told the user
+    to add "group_by" to the query themselves. Mutates `plan` in place.
+    `dimensions` is an iterable of column names (display names also accepted).
+    """
+    if getattr(plan, "analysis", None) not in ("ranking", "breakdown") or getattr(plan, "group_by", None):
+        return
+    if callable(dimensions):  # resolved only when a grouping is actually missing
+        dimensions = dimensions()
+    q = f" {re.sub(r'[^a-z0-9]+', ' ', (question or '').lower())} "
+    for dim in dimensions:
+        if not dim:
+            continue
+        word = re.sub(r"[^a-z0-9]+", " ", str(dim).lower()).strip()
+        forms = {word, word + "s", word + "es", word[:-1] + "ies" if word.endswith("y") else word}
+        if any(f" {f} " in q for f in forms):
+            plan.group_by = [dim]
+            return

@@ -126,6 +126,7 @@ def runtime_note(dataset_label: str) -> str:
 - Settings marked "not configured" in §2 are missing for this organisation. Mention one only if it changes this answer.
 - Amounts in "Data Results" are in whole currency units. Show them as given (with thousands separators). Write $'000 or $m only if you have actually divided every figure by that amount.
 - If the reporting currency in §2 is "not configured", don't name a currency code (no AUD, USD, etc.): write amounts with a plain $ unless the data itself has a currency column that says otherwise.
+- Don't mention the plan's internal field names (group_by, period, filters, limit, measure) or suggest editing the query. If the figures can't answer the question, say in plain words what's missing and suggest rephrasing the question instead.
 - You can't write to any source, save recipes or produce files in this chat. When the user asks to combine files, export in their format, or save or rerun a recipe, say in one line that this isn't available in this chat yet, instead of describing steps for them to do by hand."""
 
 

@@ -164,3 +164,20 @@ def test_unfiltered_row_count_counts_the_table(executor):
     assert res["data"]["total"] == 5
     res = executor.execute(AnalysisPlan(analysis="total", measure="count", aggregation="sum"))
     assert res["data"]["total"] == 5
+
+
+def test_ranking_groups_by_the_column_the_question_names():
+    # "Which department spent the most?" came back as one ungrouped total.
+    from app.engine.planner import infer_group_by
+    plan = AnalysisPlan(analysis="ranking", measure="amount", limit=1)
+    infer_group_by("Which department spent the most?", plan, ["region", "department"])
+    assert plan.group_by == ["department"]
+    plan = AnalysisPlan(analysis="ranking", measure="amount", group_by=["region"])
+    infer_group_by("Which department spent the most?", plan, ["department"])
+    assert plan.group_by == ["region"]  # an explicit grouping is kept
+    plan = AnalysisPlan(analysis="total", measure="amount")
+    infer_group_by("Total spend by department", plan, ["department"])
+    assert plan.group_by is None  # only rankings and breakdowns
+    plan = AnalysisPlan(analysis="breakdown", measure="amount")
+    infer_group_by("Show spend across categories", plan, ["category"])
+    assert plan.group_by == ["category"]

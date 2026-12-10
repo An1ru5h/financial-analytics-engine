@@ -280,6 +280,9 @@ RULES:
             self.events.stage("planning", STARTED)
             started = time.perf_counter()
             plan = self.generate_query_plan(question, history=history)
+            from app.engine.planner import infer_group_by
+            from app.engine.calculations import FILTERABLE_FIELDS
+            infer_group_by(question, plan, sorted(FILTERABLE_FIELDS))
             self.events.stage(
                 "planning", DONE,
                 ms=int((time.perf_counter() - started) * 1000),

@@ -121,7 +121,7 @@ def runtime_note(dataset_label: str) -> str:
 
 - You are answering one question about the dataset "{dataset_label}". There are no attached files, templates or earlier turns.
 - Every figure in "Data Results" was computed by Sidwell's deterministic calculation engine from that dataset. Treat those figures as calculated (rule 2 is satisfied for them). Don't derive new figures beyond a single difference of two numbers; if you need more, say the figure is unverified.
-- Cite "{dataset_label}" and the analysis plan as the source of each figure.
+- Cite "{dataset_label}" as the source of each figure.
 - The app shows the full result table and chart under your answer, so don't repeat them in full. A short table of the material lines is fine.
 - Settings marked "not configured" in §2 are missing for this organisation. Mention one only if it changes this answer.
 - Amounts in "Data Results" are in whole currency units. Show them as given (with thousands separators). Write $'000 or $m only if you have actually divided every figure by that amount.

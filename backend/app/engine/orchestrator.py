@@ -606,7 +606,7 @@ Analysis Plan: {plan_str}
 Data Results: {_results_for_prompt(data)}
 
 If the Analysis Plan has a `period`, state the exact date range the figures cover.
-Describe the figures only as what the Analysis Plan selects. If the question names an account, department, counterparty or period that the plan's filters and period do not restrict to, say plainly that the figures cover all of those rows, not only the one asked about -- never label an unfiltered total with the name from the question.{_count_note(plan_repr)}"""
+Describe the figures only as what the Analysis Plan selects. If the question names an account, department, counterparty or period that the plan's filters and period do not restrict to, say plainly that the figures cover all of those rows, not only the one asked about -- never label an unfiltered total with the name from the question. Say this in business terms; never mention "the Analysis Plan" or its fields to the user.{_count_note(plan_repr)}"""
         return [
             {"role": "system", "content": build_system_prompt(self.db, data_source, dataset_label)},
             {"role": "user", "content": user_content},

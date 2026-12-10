@@ -122,3 +122,17 @@ def test_model_rejection_is_reported_never_faked(db_session, monkeypatch):
     assert "nothing was run against your data" in text
     assert "model_not_found" not in out["text"]
     assert "404" not in out["text"]
+
+
+def test_ranking_without_a_limit_comes_back_largest_first(db_session):
+    # "Which department spent the most?" has no limit; the rows used to come
+    # back in group_by's arbitrary order, so a smaller department could be
+    # listed above a bigger one.
+    db_session.add(Transaction(date=date(2026, 7, 2), account="Expenses", department="Legal", category="Fees", region="US", vendor="Firm", amount=750.0, currency="USD"))
+    db_session.commit()
+    engine = FinanceEngine(db_session)
+    for _ in range(5):  # polars group order varies run to run
+        result = engine.execute(FinancialAnalysisPlan(metric="expenses", analysis="ranking", group_by=["department"]))
+        amounts = [r["amount"] for r in result["breakdown"]]
+        assert amounts == sorted(amounts, reverse=True)
+        assert len(amounts) == 3

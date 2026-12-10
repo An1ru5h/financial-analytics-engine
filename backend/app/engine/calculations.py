@@ -213,8 +213,13 @@ class FinanceEngine:
             agg_df = df.group_by(plan.group_by).agg(pl.col("amount").sum())
             if "month" in plan.group_by or plan.analysis == "trend":
                 agg_df = agg_df.sort("month" if "month" in agg_df.columns else plan.group_by[0])
-            elif plan.limit:
-                agg_df = agg_df.sort("amount", descending=True).head(plan.limit)
+            else:
+                # Largest first. Without this a breakdown/ranking with no limit
+                # came back in group_by's arbitrary order (HR listed above a
+                # bigger Finance in a "which spent the most" answer).
+                agg_df = agg_df.sort("amount", descending=True)
+                if plan.limit:
+                    agg_df = agg_df.head(plan.limit)
             return {"total": total, "breakdown": agg_df.to_dicts()}
             
         return {"total": total}

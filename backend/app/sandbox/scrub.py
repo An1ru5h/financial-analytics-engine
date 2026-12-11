@@ -35,6 +35,46 @@ PATTERNS: List[Tuple[str, str, re.Pattern]] = [
 
 GENERIC = {"payroll", "cash", "bank", "transfer", "sundry", "various", "petty cash", "opening balance"}
 
+# What a counterparty looks like after masking. Files masked in the browser
+# must contain only these (or a GENERIC word, or nothing) in that column.
+TOKEN = re.compile(r"^(Customer|Supplier|Party) \d{3,}$")
+MASKED_VALUES = {"[masked]", "[name]"}
+
+
+def is_masked(value: str) -> bool:
+    v = (value or "").strip()
+    return not v or bool(TOKEN.match(v)) or v.lower() in GENERIC or v in MASKED_VALUES
+
+
+def unmasked_counterparties(gl_lines: List[dict], limit: int = 3) -> List[str]:
+    """Counterparty values that are not masking tokens: proof a file was not
+    masked in the browser. Returned for the count only; never logged."""
+    bad = []
+    for l in gl_lines:
+        if not is_masked(l.get("counterparty", "")):
+            bad.append(l["counterparty"])
+            if len(bad) >= limit:
+                break
+    return bad
+
+
+def _js_flags(pattern: re.Pattern) -> str:
+    return "gi" if pattern.flags & re.I else "g"
+
+
+def masking_rules() -> dict:
+    """Everything the browser needs to mask exactly as this module does."""
+    from app.sandbox.ingest import COLUMN_HINTS
+    return {
+        "columns": COLUMN_HINTS,
+        "patterns": [{"label": label, "token": token, "source": pat.pattern, "flags": _js_flags(pat)}
+                     for label, token, pat in PATTERNS],
+        "customer_types": sorted(CUSTOMER_TYPES),
+        "supplier_types": sorted(SUPPLIER_TYPES),
+        "generic": sorted(GENERIC),
+        "token": TOKEN.pattern,
+    }
+
 
 def _role(txn_type: str, section: str) -> str:
     t = (txn_type or "").lower()
@@ -91,9 +131,14 @@ def mask_text(text: str, pseudonyms: Dict[str, str], name_re, counts: Counter) -
     return out
 
 
-def apply(gl: dict, bank: dict | None, sensitive_columns: List[str]) -> Tuple[dict, dict | None, dict]:
-    """Scrubbed copies of gl and bank, plus a report with counts and a before/after preview."""
-    pseudonyms = build_pseudonyms(gl["lines"])
+def apply(gl: dict, bank: dict | None, sensitive_columns: List[str],
+          pseudonyms: Dict[str, str] | None = None) -> Tuple[dict, dict | None, dict]:
+    """Scrubbed copies of gl and bank, plus a report with counts and a before/after preview.
+
+    `pseudonyms` may be given (an empty dict for files already masked in the
+    browser: then only the patterns run, as a second check)."""
+    if pseudonyms is None:
+        pseudonyms = build_pseudonyms(gl["lines"])
     name_re = _name_regex(list(pseudonyms))
     counts: Counter = Counter()
     sensitive = set(sensitive_columns or [])

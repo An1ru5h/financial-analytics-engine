@@ -1267,7 +1267,8 @@ function App() {
           ) : currentView === 'documents' ? (
             <DocumentLibrary />
           ) : currentView === 'sandbox' ? (
-            <SandboxFlow canUseOwnFiles={Boolean(user || me)} onRequestSignIn={() => setIsAuthModalOpen(true)} />
+            <SandboxFlow canUseOwnFiles={Boolean(user || me)} onRequestSignIn={() => setIsAuthModalOpen(true)}
+              onOpenConnectors={() => handleOpenView('database')} />
           ) : (
             renderChatArea(isSmallScreen)
           )}

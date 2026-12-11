@@ -1,4 +1,22 @@
-import React from 'react';
+import React, { createContext, useContext } from 'react';
+
+// Puts real names back in place of tokens ("Customer 001") for display. The
+// name list exists only in this browser tab's memory; without it, or with the
+// toggle off, this returns text unchanged.
+export const NamesContext = createContext((t) => t);
+export const useNames = () => useContext(NamesContext);
+
+/** Download text built in the browser as a file. */
+export function downloadText(filename, text, type = 'text/plain') {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 export function aud(n, { cents = true } = {}) {
   if (n == null || Number.isNaN(Number(n))) return '—';

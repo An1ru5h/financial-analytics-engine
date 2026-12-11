@@ -1,0 +1,274 @@
+{
+ "columns": {
+  "bank": {
+   "columns": {
+    "account": {
+     "exclude": [],
+     "patterns": [
+      "^account$",
+      "account (name|number)"
+     ]
+    },
+    "amount": {
+     "exclude": [
+      "balance"
+     ],
+     "patterns": [
+      "^amount$",
+      "amount"
+     ]
+    },
+    "balance": {
+     "exclude": [],
+     "patterns": [
+      "running balance",
+      "^balance$",
+      "balance"
+     ]
+    },
+    "credit": {
+     "exclude": [],
+     "patterns": [
+      "^credit",
+      "deposit",
+      "money in",
+      "paid in"
+     ]
+    },
+    "date": {
+     "exclude": [
+      "value date"
+     ],
+     "patterns": [
+      "^(transaction |posting )?date$",
+      "date"
+     ]
+    },
+    "debit": {
+     "exclude": [],
+     "patterns": [
+      "^debit",
+      "withdrawal",
+      "money out",
+      "paid out"
+     ]
+    },
+    "description": {
+     "exclude": [],
+     "patterns": [
+      "description",
+      "narrative",
+      "details",
+      "memo",
+      "reference"
+     ]
+    },
+    "entity": {
+     "exclude": [],
+     "patterns": [
+      "^entity$",
+      "subsidiary",
+      "company"
+     ]
+    }
+   },
+   "keywords": [
+    "date",
+    "description",
+    "debit",
+    "credit",
+    "amount",
+    "balance"
+   ]
+  },
+  "gl": {
+   "columns": {
+    "account": {
+     "exclude": [
+      "code|number|type"
+     ],
+     "patterns": [
+      "^account( name)?$",
+      "account name",
+      "^account$",
+      "gl account"
+     ]
+    },
+    "amount": {
+     "exclude": [],
+     "patterns": [
+      "^amount$",
+      "amount",
+      "^value$"
+     ]
+    },
+    "code": {
+     "exclude": [],
+     "patterns": [
+      "account (code|number|no)",
+      "^(gl )?code$",
+      "^acct ?(no|#)"
+     ]
+    },
+    "counterparty": {
+     "exclude": [],
+     "patterns": [
+      "counterparty",
+      "^name$",
+      "customer|supplier|vendor|payee",
+      "contact"
+     ]
+    },
+    "credit": {
+     "exclude": [],
+     "patterns": [
+      "^credit",
+      "\\bcr\\b"
+     ]
+    },
+    "date": {
+     "exclude": [],
+     "patterns": [
+      "^(txn |transaction |posting )?date$",
+      "date"
+     ]
+    },
+    "debit": {
+     "exclude": [],
+     "patterns": [
+      "^debit",
+      "\\bdr\\b"
+     ]
+    },
+    "doc": {
+     "exclude": [],
+     "patterns": [
+      "doc(ument)? (number|no|#)",
+      "^num(ber)?$",
+      "reference",
+      "^ref"
+     ]
+    },
+    "entity": {
+     "exclude": [],
+     "patterns": [
+      "^entity$",
+      "subsidiary",
+      "company",
+      "business unit",
+      "^entity"
+     ]
+    },
+    "memo": {
+     "exclude": [],
+     "patterns": [
+      "memo",
+      "description",
+      "narration",
+      "details"
+     ]
+    },
+    "txn_type": {
+     "exclude": [
+      "account"
+     ],
+     "patterns": [
+      "txn type",
+      "transaction type",
+      "^type$"
+     ]
+    },
+    "type": {
+     "exclude": [
+      "txn|transaction"
+     ],
+     "patterns": [
+      "account type",
+      "^type$"
+     ]
+    }
+   },
+   "keywords": [
+    "date",
+    "account",
+    "debit",
+    "credit",
+    "amount",
+    "memo"
+   ]
+  }
+ },
+ "customer_types": [
+  "credit memo",
+  "deposit",
+  "invoice",
+  "payment",
+  "receive payment",
+  "refund",
+  "sales receipt"
+ ],
+ "generic": [
+  "bank",
+  "cash",
+  "opening balance",
+  "payroll",
+  "petty cash",
+  "sundry",
+  "transfer",
+  "various"
+ ],
+ "patterns": [
+  {
+   "flags": "g",
+   "label": "emails",
+   "source": "[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+",
+   "token": "[email]"
+  },
+  {
+   "flags": "g",
+   "label": "card numbers",
+   "source": "\\b(?:\\d{4}[ -]?){3}\\d{4}\\b",
+   "token": "[card]"
+  },
+  {
+   "flags": "gi",
+   "label": "bank account numbers",
+   "source": "\\b(?:BSB\\s*)?\\d{3}-\\d{3}\\b(?:\\s*(?:acc(?:ount)?\\.?(?:\\s*no\\.?)?)\\s*[:#]?\\s*\\d[\\d ]{4,12}\\d)?",
+   "token": "[bank account]"
+  },
+  {
+   "flags": "gi",
+   "label": "bank account numbers",
+   "source": "\\bacc(?:ount)?\\.?(?:\\s*no\\.?)?\\s*[:#]?\\s*\\d[\\d ]{4,12}\\d",
+   "token": "[bank account]"
+  },
+  {
+   "flags": "gi",
+   "label": "ABN/TFN",
+   "source": "\\bABN\\s*:?\\s*\\d{2}\\s?\\d{3}\\s?\\d{3}\\s?\\d{3}\\b",
+   "token": "[ABN]"
+  },
+  {
+   "flags": "gi",
+   "label": "ABN/TFN",
+   "source": "\\bTFN\\s*:?\\s*\\d{3}\\s?\\d{3}\\s?\\d{3}\\b",
+   "token": "[TFN]"
+  },
+  {
+   "flags": "g",
+   "label": "phone numbers",
+   "source": "(?<!\\d)(?:\\+?61\\s?|0)[2-478](?:[ -]?\\d){8}(?!\\d)",
+   "token": "[phone]"
+  }
+ ],
+ "supplier_types": [
+  "bill",
+  "bill payment",
+  "check",
+  "cheque",
+  "expense",
+  "item receipt",
+  "purchase"
+ ],
+ "token": "^(Customer|Supplier|Party) \\d{3,}$"
+}

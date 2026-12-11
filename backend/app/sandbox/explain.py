@@ -103,14 +103,21 @@ def _counterparty_drivers(v: dict, this: List[dict], prior: List[dict]) -> List[
         change = g["this"] - g["prior"]
         if abs(change) < 0.5:
             continue
+        n_lines = len(g["txn_ids"])
         if v["prior"] is not None:
             text = (f"{name}: {_money(g['this'])} in {_mon(v['month'])} vs {_money(g['prior'])} in "
                     f"{_mon(v['prior_month'])}")
             impact = change
+            reason = (f"Confirmed from the ledger: {n_lines} posting{'s' if n_lines != 1 else ''} to {v['account']} "
+                      f"for {name} total {_money(g['this'])} in {_mon(v['month'])} and {_money(g['prior'])} in "
+                      f"{_mon(v['prior_month'])}; the impact is the difference.")
         else:
             text = f"{name}: {_money(g['this'])} posted in {_mon(v['month'])}"
             impact = g["this"]
+            reason = (f"Confirmed from the ledger: {n_lines} posting{'s' if n_lines != 1 else ''} to {v['account']} "
+                      f"for {name} total {_money(g['this'])} in {_mon(v['month'])}.")
         out.append({"kind": "counterparty", "status": "Confirmed", "label": text, "impact": r2(impact),
+                    "reason": reason,
                     "txn_ids": sorted(set(g["txn_ids"]))[:40], "this": r2(g["this"]), "prior": r2(g["prior"])})
     out.sort(key=lambda d: -abs(d["impact"]))
     return out
@@ -135,6 +142,9 @@ def _context_drivers(v: dict, this: List[dict], prior: List[dict], notes: List[d
             label = (f"Matches your note: \"{n['text']}\"" if when == "this" else
                      f"Last month included what your note describes: \"{n['text']}\"")
             out.append({"kind": "context", "status": "Likely", "label": label, "impact": r2(sign * total),
+                        "reason": (f"Likely, not proven: {len(hits)} ledger line{'s' if len(hits) != 1 else ''} in "
+                                   f"{_mon(v['month'] if when == 'this' else v['prior_month'])} share at least two "
+                                   f"words with your one-off note. The ledger doesn't say why they happened."),
                         "txn_ids": sorted({l["txn_id"] for l in hits}), "note": n["text"]})
     seasonal = [n for n in notes if n["question"] == "seasonality"]
     season_months = set().union(*(n["months"] for n in seasonal)) if seasonal else set()
@@ -148,6 +158,9 @@ def _context_drivers(v: dict, this: List[dict], prior: List[dict], notes: List[d
             top = sorted(this, key=lambda l: -abs(l["amount"]))[:10]
             out.append({"kind": "seasonality", "status": "Likely",
                         "label": f"Seasonal, per your note: \"{best['text']}\"", "impact": r2(ref),
+                        "reason": (f"Likely, not proven: your seasonality note covers {_mon(v['month'])} and shares "
+                                   f"words with this account. The impact shown is the whole movement, not a "
+                                   f"measured seasonal part of it."),
                         "txn_ids": sorted({l["txn_id"] for l in top}), "note": best["text"]})
     return out
 
@@ -167,7 +180,9 @@ def _exception_drivers(v: dict, flags: List[dict]) -> List[dict]:
         else:
             continue
         out.append({"kind": "exception", "status": "Confirmed", "label": label,
-                    "impact": r2(impact), "txn_ids": f["txn_ids"], "flag_id": f["id"]})
+                    "impact": r2(impact), "txn_ids": f["txn_ids"], "flag_id": f["id"],
+                    "reason": (f"Confirmed: rule {f['letter']} ({f['rule']}) flagged these transactions on this "
+                               f"account. " + " ".join((f.get("why") or {}).get("checks", [])[:2]))})
     return out
 
 
@@ -258,6 +273,11 @@ def _allowed(facts: dict) -> List[float]:
     for d in facts["drivers"]:  # amounts written inside a driver's description
         out += [abs(float(m.replace(",", ""))) for m in _MONEY.findall(d["description"])]
     return out
+
+
+def checked(text: str, cited: List[str]) -> dict:
+    """What validate() compared against the facts, for the reviewer."""
+    return {"amounts": len(_MONEY.findall(text or "")), "txn_ids": len(cited or [])}
 
 
 def validate(answer: dict, facts: dict) -> Optional[str]:

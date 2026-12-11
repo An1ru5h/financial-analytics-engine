@@ -12,6 +12,7 @@ from app.close.uploads import UploadError
 from app.sandbox import audit, context as ctx, explain, ingest, rules, sample, scrub, tieout
 from app.sandbox.store import MAX_FILE_BYTES, MAX_SESSION_BYTES, SandboxSession
 
+MAX_FLAG_ENTRIES = 200
 KINDS = {"gl": "General ledger", "bank": "Bank statement", "budget": "Budget", "reported": "Reported figures"}
 FIXTURE_PATH = Path(__file__).with_name("sample_explanations.json")
 
@@ -35,39 +36,225 @@ def _months(s: SandboxSession) -> List[str]:
 
 # --- step 1: files ----------------------------------------------------------------------
 
-def add_file(s: SandboxSession, kind: str, filename: str, content: bytes, by: str = "") -> dict:
+def add_file(s: SandboxSession, kind: str, filename: str, content: bytes, by: str = "",
+             premasked: bool = False, mask_counts: Optional[dict] = None, original_sha256: str = "",
+             append: bool = False) -> dict:
+    """Read one file into the session.
+
+    Sessions on the user's own files only take files masked in the browser
+    (premasked): the server never receives real names, and there is no
+    server-side fallback. The sample company's files are masked here, in step 2."""
     if kind not in KINDS:
         raise StepError(f"Unknown file kind {kind!r}.")
-    if s.data.get("gl") and kind in ("gl", "bank"):
+    if s.source != "sample" and not premasked:
+        raise MaskingRequired("Files must be masked in your browser before upload. Nothing was kept.")
+    if s.source == "sample" and s.data.get("gl") and kind in ("gl", "bank"):
         raise StepError("The ledger and bank statement are locked once scrubbed. End the session to start again "
                         "with different files.")
     if len(content) > MAX_FILE_BYTES:
         raise StepError(f"{filename} is {len(content) / 1e6:.1f} MB. Files can be up to {MAX_FILE_BYTES // 2**20} MB.")
-    previous = s.files.get(kind, {}).get("size", 0)
+    multi = append and kind in MULTI_KINDS and bool(s.files.get(kind))
+    previous = 0 if multi else s.files.get(kind, {}).get("size", 0)
     if s.bytes_total - previous + len(content) > MAX_SESSION_BYTES:
         raise StepError(f"A session holds up to {MAX_SESSION_BYTES // 2**20} MB of files in total. "
                         "End this session and start again with smaller exports.")
+    sha = hashlib.sha256(content).hexdigest()
+    if multi and any(p.get("sha256") == sha for p in s.files[kind].get("parts", [])):
+        raise StepError(f"{filename} is already in this review.")
     try:
         data, issues, preview = ingest.READERS[kind](content, filename, s.quarter)
     except UploadError as e:
         raise StepError(str(e))
     if any(i["level"] == "error" for i in issues):
         raise StepError(" ".join(i["message"] for i in issues if i["level"] == "error"))
-    sha = hashlib.sha256(content).hexdigest()
-    s.bytes_total = s.bytes_total - previous + len(content)
-    if s.data.get("gl"):
-        s.data[kind] = data  # budget or reported figures: no names to scrub
+    if premasked and kind == "gl":
+        bad = scrub.unmasked_counterparties(data["lines"], limit=50)
+        if bad:
+            raise MaskingRequired(f"{len(bad)}{'+' if len(bad) >= 50 else ''} counterparty values in {filename} "
+                                  "aren't masked. Mask the file in your browser before upload. Nothing was kept.")
+
+    part = {"filename": filename, "sha256": sha, "size": len(content), "rows": preview["rows_read"],
+            "entity_column": bool((preview.get("columns") or {}).get("entity")), "masked_in": None}
+    if premasked:
+        data = _second_check(kind, data)
+        part.update(masked_in="browser", original_sha256=original_sha256 or None,
+                    mask_counts=_clean_counts(mask_counts))
+        _store_part(s, kind, data, part, append=multi)
+        s.masked_in = s.masked_in or "browser"
+        _premasked_report(s)
     else:
         s.raw[kind] = data
-    s.files[kind] = {"kind": kind, "label": KINDS[kind], "filename": filename, "sha256": sha, "size": len(content),
-                     "rows": preview["rows_read"], "issues": issues, "preview": preview}
+        _record(s, kind, part, multi=False)
+    s.bytes_total = s.bytes_total - previous + len(content)
+    s.files[kind]["issues"] = issues
+    s.files[kind]["preview"] = preview
     s.results = None
-    audit.append(s.audit, "1. Upload", f"Read {KINDS[kind].lower()}",
-                 data={"file": filename, "sha256": sha, "rows": preview["rows_read"], "bytes": len(content)},
-                 reason="Uploaded by the user" if s.source == "upload" else "Sample company loaded",
-                 outcome=f"{preview['rows_read']} rows read; {len(issues)} note{'s' if len(issues) != 1 else ''}",
-                 by=by)
+    if premasked:
+        counts = part["mask_counts"]
+        masked = ", ".join(f"{v} {k}" for k, v in counts.items() if v) or "nothing needed masking"
+        audit.append(s.audit, "1. Upload", f"Read masked {KINDS[kind].lower()}",
+                     data={"file": filename, "sha256": sha, "original_sha256": original_sha256 or None,
+                           "rows": preview["rows_read"], "bytes": len(content), "masked_in": "browser"},
+                     rule={"id": "scrub", "name": "Masking in your browser",
+                           "params": {"patterns": sorted({p[0] for p in scrub.PATTERNS}),
+                                      "sensitive_columns": (mask_counts or {}).get("sensitive_columns", [])}},
+                     reason="Masked on your computer before upload; the list of real names stayed there",
+                     outcome=f"{preview['rows_read']} rows read; masked: {masked}", by=by)
+    else:
+        audit.append(s.audit, "1. Upload", f"Read {KINDS[kind].lower()}",
+                     data={"file": filename, "sha256": sha, "rows": preview["rows_read"], "bytes": len(content)},
+                     reason="Sample company loaded",
+                     outcome=f"{preview['rows_read']} rows read; {len(issues)} note{'s' if len(issues) != 1 else ''}",
+                     by=by)
     return s.files[kind]
+
+
+MULTI_KINDS = ("gl", "bank")
+
+
+class MaskingRequired(StepError):
+    """A file arrived that wasn't masked in the browser. The API answers 422."""
+
+
+def _clean_counts(counts: Optional[dict]) -> Dict[str, int]:
+    """Numbers only: the browser's masking summary never carries names."""
+    out: Dict[str, int] = {}
+    for k, v in (counts or {}).items():
+        if k == "sensitive_columns":
+            continue
+        try:
+            out[str(k)[:40]] = int(v)
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def _second_check(kind: str, data: dict) -> dict:
+    """Patterns (emails, account numbers, ...) once more on the server. Not a
+    fallback for names: those were masked in the browser or the file was refused."""
+    if kind == "gl":
+        gl, _, _ = scrub.apply(data, None, [], pseudonyms={})
+        return gl
+    if kind == "bank":
+        _, bank, _ = scrub.apply({"lines": []}, data, [], pseudonyms={})
+        return bank
+    return data
+
+
+def _record(s: SandboxSession, kind: str, part: dict, multi: bool) -> None:
+    parts = (s.files.get(kind, {}).get("parts", []) if multi else []) + [part]
+    s.files[kind] = {"kind": kind, "label": KINDS[kind],
+                     "filename": ", ".join(p.get("filename") or p.get("source", "") for p in parts),
+                     "sha256": parts[0].get("sha256"), "size": sum(p.get("size", 0) for p in parts),
+                     "rows": sum(p.get("rows", 0) for p in parts), "parts": parts,
+                     "masked_in": part.get("masked_in")}
+
+
+def _relabel(lines: List[dict], old: str, new: str, id_key: str) -> None:
+    for l in lines:
+        if l["entity"] == old:
+            l["entity"] = new
+            if id_key == "txn_id" and l["txn_id"].startswith(old + "|"):
+                l["txn_id"] = new + "|" + l["txn_id"][len(old) + 1:]
+
+
+def _store_part(s: SandboxSession, kind: str, data: dict, part: dict, append: bool) -> None:
+    """Put a masked file's data in the session, replacing the kind or adding to it."""
+    if not append or kind not in MULTI_KINDS or not s.data.get(kind):
+        if kind in MULTI_KINDS:
+            for l in data["lines"]:
+                l["part"] = 1
+        s.data[kind] = data
+        _record(s, kind, part, multi=False)
+        return
+    n = len(s.files[kind]["parts"]) + 1
+    existing = s.data[kind]
+    stem = Path(part.get("filename") or f"File {n}").stem
+    if kind == "gl":
+        for l in data["lines"]:
+            l["line_id"] = f"GL{n}-{l['line_id'][2:]}"
+            ent, _, key = l["txn_id"].partition("|")
+            l["txn_id"] = f"{ent}|P{n}:{key}"
+            l["part"] = n
+        if not part["entity_column"]:
+            _relabel(data["lines"], ingest.SINGLE_ENTITY, stem, "txn_id")
+        for i, p in enumerate(s.files[kind]["parts"], start=1):  # earlier files without an entity column
+            if not p.get("entity_column") and p.get("filename"):
+                _relabel([l for l in existing["lines"] if l.get("part") == i], ingest.SINGLE_ENTITY,
+                         Path(p["filename"]).stem, "txn_id")
+        existing["lines"] += data["lines"]
+        existing["entities"] = sorted({l["entity"] for l in existing["lines"]})
+    else:
+        for l in data["lines"]:
+            l["id"] = f"BK{n}-{l['id'][2:]}"
+            l["part"] = n
+        balances = dict(data.get("balances") or {})
+        if not part["entity_column"]:
+            _relabel(data["lines"], ingest.SINGLE_ENTITY, stem, "id")
+            if ingest.SINGLE_ENTITY in balances:
+                balances[stem] = balances.pop(ingest.SINGLE_ENTITY)
+        for i, p in enumerate(s.files[kind]["parts"], start=1):
+            if not p.get("entity_column") and p.get("filename"):
+                old_stem = Path(p["filename"]).stem
+                _relabel([l for l in existing["lines"] if l.get("part") == i], ingest.SINGLE_ENTITY, old_stem, "id")
+                if ingest.SINGLE_ENTITY in existing["balances"]:
+                    existing["balances"][old_stem] = existing["balances"].pop(ingest.SINGLE_ENTITY)
+        existing["lines"] += data["lines"]
+        existing["balances"].update(balances)
+    _record(s, kind, part, multi=True)
+
+
+def _premasked_report(s: SandboxSession) -> None:
+    """The step-2 report for files masked in the browser: counts only. The
+    before/after view lives in the browser, which is the only place that has
+    the real names."""
+    totals: Dict[str, int] = {}
+    sensitive: List[str] = []
+    for f in s.files.values():
+        for p in f.get("parts", []):
+            for k, v in (p.get("mask_counts") or {}).items():
+                totals[k] = totals.get(k, 0) + v
+    roles = {"Customer": set(), "Supplier": set(), "Party": set()}
+    for l in (s.data.get("gl") or {}).get("lines", []):
+        cp = l.get("counterparty") or ""
+        if scrub.TOKEN.match(cp):
+            roles[cp.split(" ")[0]].add(cp)
+    s.scrub_report = {"masked_in": s.masked_in or "browser", "counts": totals,
+                      "pseudonyms": {"customers": len(roles["Customer"]), "suppliers": len(roles["Supplier"]),
+                                     "other": len(roles["Party"])},
+                      "sensitive_columns": sensitive, "rows_changed": None, "bank_lines_changed": None,
+                      "preview": [], "bank_preview": []}
+
+
+def add_pulled_gl(s: SandboxSession, gl: dict, issues: List[dict], preview: dict, source_name: str,
+                  by: str = "") -> Dict[str, str]:
+    """A ledger pulled by the server from a connected system. The connector
+    returns real names, so they are masked here, before anything is stored.
+    Returns {real name: token} once, for the browser to show real names; the
+    server keeps no copy of it."""
+    pseudonyms = scrub.build_pseudonyms(gl["lines"])
+    masked, _, report = scrub.apply(gl, None, [], pseudonyms=pseudonyms)
+    for l in masked["lines"]:
+        l["part"] = 1
+    s.data["gl"] = masked
+    s.masked_in = "server"
+    part = {"source": source_name, "filename": None, "sha256": None, "size": 0, "rows": preview["rows_read"],
+            "entity_column": True, "masked_in": "server", "pulled_at": preview.get("pulled_at"),
+            "mask_counts": dict(report["counts"])}
+    _record(s, "gl", part, multi=False)
+    s.files["gl"]["issues"] = issues
+    s.files["gl"]["preview"] = preview
+    s.scrub_report = {**report, "masked_in": "server", "preview": [], "bank_preview": []}
+    counts = ", ".join(f"{v} {k}" for k, v in report["counts"].items()) or "nothing needed masking"
+    audit.append(s.audit, "1. Upload", f"Pulled general ledger from {source_name}",
+                 data={"source": source_name, "rows": preview["rows_read"], "entities": preview["entities"],
+                       "quarter": s.quarter, "masked_in": "server"},
+                 rule={"id": "scrub", "name": "Masking on Sidwell's server",
+                       "params": {"patterns": sorted({p[0] for p in scrub.PATTERNS})}},
+                 reason=f"Read from {source_name} by Sidwell's server and masked there immediately, before "
+                        "anything was stored",
+                 outcome=f"{preview['rows_read']} lines; masked: {counts}", by=by)
+    return pseudonyms
 
 
 def load_sample(s: SandboxSession, by: str = "") -> None:
@@ -152,16 +339,19 @@ def save_context(s: SandboxSession, answers: Dict[str, str], by: str = "") -> No
 # --- steps 4-6: the run -----------------------------------------------------------------------
 
 def _wording(s: SandboxSession, v: dict, ds: List[dict], fixture: Dict[str, dict], cache: Dict[str, dict]) -> dict:
-    code = {"text": explain.code_wording(v, ds, s.context), "by": "code", "note": None}
+    code = {"text": explain.code_wording(v, ds, s.context), "by": "code", "note": None,
+            "checked": None, "basis": "Written by code from the figures and drivers above"}
     if not s.ai_enabled:
         return code
     facts = explain.ai_facts(v, ds, s.context)
     key = explain.facts_key(facts)
     if s.source == "sample":
         hit = fixture.get(key)
-        if hit:
+        if hit and explain.validate({"explanation": hit["text"], "cited_txn_ids": hit.get("cited_txn_ids", [])},
+                                    facts) is None:
             return {"text": hit["text"], "by": "ai", "note": "Prepared in advance from these scrubbed facts",
-                    "cited_txn_ids": hit.get("cited_txn_ids", [])}
+                    "cited_txn_ids": hit.get("cited_txn_ids", []),
+                    "checked": explain.checked(hit["text"], hit.get("cited_txn_ids", []))}
         return {**code, "note": "No prepared AI wording for these facts (a setting changed), so code wrote this"}
     if key not in cache:
         from app.close.explain import default_llm
@@ -170,7 +360,32 @@ def _wording(s: SandboxSession, v: dict, ds: List[dict], fixture: Dict[str, dict
     if "error" in got:
         return {**code, "note": f"AI wording not used: {got['error']}"}
     return {"text": got["text"], "by": "ai", "note": "Written by AI from the scrubbed facts, checked against them",
-            "cited_txn_ids": got["cited_txn_ids"]}
+            "cited_txn_ids": got["cited_txn_ids"], "checked": explain.checked(got["text"], got["cited_txn_ids"])}
+
+
+def _align_single_entity(s: SandboxSession) -> None:
+    """A ledger with one named entity (a QuickBooks pull, or an export with an
+    Entity column) next to files without an Entity column: those files are read
+    as the default entity, so treat them as the ledger's one entity."""
+    ents = (s.data.get("gl") or {}).get("entities") or []
+    if len(ents) != 1 or ents[0] == ingest.SINGLE_ENTITY:
+        return
+    one, default = ents[0], ingest.SINGLE_ENTITY + "||"
+    rep = s.data.get("reported")
+    if rep:
+        rep["by_entity"] = {(one + "||" + k[len(default):] if k.startswith(default) else k): v
+                            for k, v in rep["by_entity"].items()}
+    bud = s.data.get("budget")
+    if bud:
+        bud["amounts"] = {(one + "||" + k[len(default):] if k.startswith(default) else k): v
+                          for k, v in bud["amounts"].items()}
+    bank = s.data.get("bank")
+    if bank:
+        for l in bank["lines"]:
+            if l["entity"] == ingest.SINGLE_ENTITY:
+                l["entity"] = one
+        if ingest.SINGLE_ENTITY in (bank.get("balances") or {}):
+            bank["balances"][one] = bank["balances"].pop(ingest.SINGLE_ENTITY)
 
 
 def run(s: SandboxSession, by: str = "", reason: str = "Run requested") -> dict:
@@ -178,6 +393,7 @@ def run(s: SandboxSession, by: str = "", reason: str = "Run requested") -> dict:
         raise StepError("Scrub the data first: nothing is processed until names and personal data are masked.")
     if not s.data.get("reported"):
         raise StepError("Upload the reported figures first, so there is something to reproduce.")
+    _align_single_entity(s)
     params = s.params
     for rid, defaults in rules.default_params().items():
         params.setdefault(rid, dict(defaults))
@@ -212,7 +428,7 @@ def run(s: SandboxSession, by: str = "", reason: str = "Run requested") -> dict:
                 r["explained_by"] = {"flag_id": f["id"], "status": "Confirmed", "rule": f["rule"], "letter": f["letter"],
                                      "text": f"The difference equals the amount flagged by rule {f['letter']} "
                                              f"({f['rule']}): {f['title']}.",
-                                     "txn_ids": f["txn_ids"]}
+                                     "txn_ids": f["txn_ids"], "why": f["why"]}
                 break
 
     mat = params["materiality"]
@@ -267,6 +483,19 @@ def run(s: SandboxSession, by: str = "", reason: str = "Run requested") -> dict:
                      rule=rule_params(rid), reason=reason,
                      outcome=f"{n} flag{'s' if n != 1 else ''}" + (f" (was {before})" if before is not None and before != n else ""),
                      by=by)
+    for f in flags[:MAX_FLAG_ENTRIES]:
+        audit.append(s.audit, "5. Exceptions", f"Flagged: {f['title']}",
+                     data={"flag": f["id"], "entity": f["entity"], "month": f["month"], "amount": f["amount"],
+                           "txn_ids": f["txn_ids"][:20], "bank_ids": f["bank_ids"][:20]},
+                     rule={"id": f["rule_id"], "name": f["rule"],
+                           "params": {x["key"]: x["value"] for x in f["why"]["settings"]}},
+                     reason=" ".join(f["why"]["checks"])[:1200],
+                     outcome="Timing" if f["severity"] == "timing" else "Issue", by=by)
+    if len(flags) > MAX_FLAG_ENTRIES:
+        audit.append(s.audit, "5. Exceptions", f"{len(flags) - MAX_FLAG_ENTRIES} more flags",
+                     data={"flags": [f["id"] for f in flags[MAX_FLAG_ENTRIES:]][:500]},
+                     reason="Each is listed with its reasons in step 5; the log records the first "
+                            f"{MAX_FLAG_ENTRIES} one by one", by=by)
     tc = s.results["tieout_counts"]
     audit.append(s.audit, "4. Tie-out", "Reproduced reported figures",
                  data={"gl_lines": len(gl), "entities": entities, "months": months},
@@ -390,6 +619,7 @@ def state(s: SandboxSession) -> dict:
         s.params.setdefault(rid, dict(defaults))
     return {
         "id": s.id, "source": s.source, "quarter": s.quarter, "created_at": s.created_iso,
+        "masked_in": s.masked_in,
         "elapsed_seconds": int(time.time() - s.created_at),
         "files": s.files, "scrubbed": bool(s.data.get("gl")), "scrub_report": s.scrub_report,
         "sensitive_candidates": sensitive_candidates(s) if (s.raw.get("gl") or s.data.get("gl")) else [],

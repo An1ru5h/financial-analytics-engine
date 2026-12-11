@@ -278,10 +278,20 @@ CATALOG: Tuple[ConnectorSpec, ...] = (
         id="netsuite",
         name="NetSuite",
         category="accounting",
-        description="General ledger, subsidiaries and vendor bills from Oracle NetSuite.",
-        auth_type=NONE,
-        status="planned",
-        planned_note="Needs token-based authentication set up per NetSuite account and a SuiteQL connector.",
+        description="Chart of accounts and posted GL lines from Oracle NetSuite (SuiteQL), per subsidiary, for the "
+                    "month-end close and the quarter review.",
+        auth_type=LEDGER,
+        kinds=("netsuite",),
+        permissions=(
+            "Read the chart of accounts",
+            "Read posted transaction lines and accounting periods (SuiteQL)",
+            "Read-only: Sidwell cannot create, edit or delete anything in NetSuite",
+        ),
+        capabilities=(CAP_TABLES,),
+        provides=_DATA_PROVIDES + ("analysis.trial_balance_check",),
+        security_note="Uses token-based authentication (a read-only role). Tokens are encrypted at rest and never "
+                      "shown again. Not yet verified against a live NetSuite account: run "
+                      "scripts/verify_netsuite.py on first connection.",
     ),
     ConnectorSpec(
         id="sage_intacct",

@@ -1,0 +1,401 @@
+Date,Entity,Account Code,Account Name,Account Type,Txn Type,Doc Number,Counterparty,Memo,Debit,Credit
+01/10/2026,Logistics,6100,Rent,Expense,Bill,BILL-L-1006,Eastgate Property Trust,Warehouse rent Oct 2026 - ABN 51 824 753 556,6000.00,
+01/10/2026,Logistics,2000,Accounts Payable,Accounts Payable,Bill,BILL-L-1006,Eastgate Property Trust,Warehouse rent Oct 2026 - ABN 51 824 753 556,,6000.00
+01/10/2026,Logistics,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-L-1001,Bayside Hardware Co,Freight services - consignment CN-30000,4494.41,
+01/10/2026,Logistics,4400,Freight & logistics services,Income,Invoice,INV-L-1001,Bayside Hardware Co,Freight services - consignment CN-30000,,4494.41
+01/10/2026,Logistics,1000,Bank - Operating,Bank,Opening Balance,OB-L,,Opening balance at 1 Oct 2026,96000.00,
+01/10/2026,Logistics,3000,Opening Balance Equity,Equity,Opening Balance,OB-L,,Opening balance at 1 Oct 2026,,96000.00
+01/10/2026,Retail,5000,Cost of goods sold,Cost of Goods Sold,Bill,BILL-R-1001,Summit Trail Apparel,Store stock PO-6100,16551.28,
+01/10/2026,Retail,2000,Accounts Payable,Accounts Payable,Bill,BILL-R-1001,Summit Trail Apparel,Store stock PO-6100,,16551.28
+01/10/2026,Retail,6100,Rent,Expense,Bill,BILL-R-1007,Eastgate Property Trust,Store rent Oct 2026 - ABN 51 824 753 556,22500.00,
+01/10/2026,Retail,2000,Accounts Payable,Accounts Payable,Bill,BILL-R-1007,Eastgate Property Trust,Store rent Oct 2026 - ABN 51 824 753 556,,22500.00
+01/10/2026,Retail,1000,Bank - Operating,Bank,Opening Balance,OB-R,,Opening balance at 1 Oct 2026,185000.00,
+01/10/2026,Retail,3000,Opening Balance Equity,Equity,Opening Balance,OB-R,,Opening balance at 1 Oct 2026,,185000.00
+01/10/2026,Wholesale,6100,Rent,Expense,Bill,BILL-W-1009,Eastgate Property Trust,Showroom rent Oct 2026 - ABN 51 824 753 556,9800.00,
+01/10/2026,Wholesale,2000,Accounts Payable,Accounts Payable,Bill,BILL-W-1009,Eastgate Property Trust,Showroom rent Oct 2026 - ABN 51 824 753 556,,9800.00
+01/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1001,Bayside Hardware Co,Order SO-5002,7357.88,
+01/10/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1001,Bayside Hardware Co,Order SO-5002,,7357.88
+01/10/2026,Wholesale,1000,Bank - Operating,Bank,Opening Balance,OB-W,,Opening balance at 1 Oct 2026,240000.00,
+01/10/2026,Wholesale,3000,Opening Balance Equity,Equity,Opening Balance,OB-W,,Opening balance at 1 Oct 2026,,240000.00
+02/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1001,POS settlement - Bondi,Bondi store takings,5201.20,
+02/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1001,POS settlement - Bondi,Bondi store takings,,5201.20
+02/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1011,POS settlement - Chatswood,Chatswood store takings,5768.11,
+02/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1011,POS settlement - Chatswood,Chatswood store takings,,5768.11
+02/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1021,POS settlement - Parramatta,Parramatta store takings,5428.39,
+02/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1021,POS settlement - Parramatta,Parramatta store takings,,5428.39
+02/10/2026,Wholesale,5000,Cost of goods sold,Cost of Goods Sold,Bill,BILL-W-1001,Pacific Textile Mills,Stock purchase PO-4100,12190.50,
+02/10/2026,Wholesale,2000,Accounts Payable,Accounts Payable,Bill,BILL-W-1001,Pacific Textile Mills,Stock purchase PO-4100,,12190.50
+02/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1002,Ridgeline Outfitters,Order SO-5006,9364.97,
+02/10/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1002,Ridgeline Outfitters,Order SO-5006,,9364.97
+03/10/2026,Logistics,6300,Software & IT,Expense,Bill,BILL-L-1007,Cloudnest Software,Warehouse system subscription,900.00,
+03/10/2026,Logistics,2000,Accounts Payable,Accounts Payable,Bill,BILL-L-1007,Cloudnest Software,Warehouse system subscription,,900.00
+03/10/2026,Logistics,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-L-1002,Saltbush General Store,Freight services - consignment CN-30007,5167.37,
+03/10/2026,Logistics,4400,Freight & logistics services,Income,Invoice,INV-L-1002,Saltbush General Store,Freight services - consignment CN-30007,,5167.37
+03/10/2026,Retail,6300,Software & IT,Expense,Bill,BILL-R-1009,Cloudnest Software,POS and ecommerce subscription,1800.00,
+03/10/2026,Retail,2000,Accounts Payable,Accounts Payable,Bill,BILL-R-1009,Cloudnest Software,POS and ecommerce subscription,,1800.00
+03/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1031,Shopfront Payments,Online store payout,3125.40,
+03/10/2026,Retail,4200,Sales - Online,Income,Sales Receipt,SR-R-1031,Shopfront Payments,Online store payout,,3125.40
+03/10/2026,Wholesale,6300,Software & IT,Expense,Bill,BILL-W-1010,Cloudnest Software,Subscription,1450.00,
+03/10/2026,Wholesale,2000,Accounts Payable,Accounts Payable,Bill,BILL-W-1010,Cloudnest Software,Subscription,,1450.00
+04/10/2026,Retail,5000,Cost of goods sold,Cost of Goods Sold,Bill,BILL-R-1002,Granite Peak Manufacturing,Store stock PO-6101,16705.21,
+04/10/2026,Retail,2000,Accounts Payable,Accounts Payable,Bill,BILL-R-1002,Granite Peak Manufacturing,Store stock PO-6101,,16705.21
+04/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1003,Kestrel Camping Supplies,Order SO-5010,9515.73,
+04/10/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1003,Kestrel Camping Supplies,Order SO-5010,,9515.73
+05/10/2026,Logistics,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-L-1006,Eastgate Property Trust,Payment for BILL-L-1006,6000.00,
+05/10/2026,Logistics,1000,Bank - Operating,Bank,Bill Payment,BPMT-L-1006,Eastgate Property Trust,Payment for BILL-L-1006,,6000.00
+05/10/2026,Logistics,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-L-1003,Tidewater Marine,Freight services - consignment CN-30014,4482.15,
+05/10/2026,Logistics,4400,Freight & logistics services,Income,Invoice,INV-L-1003,Tidewater Marine,Freight services - consignment CN-30014,,4482.15
+05/10/2026,Retail,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-R-1007,Eastgate Property Trust,Payment for BILL-R-1007,22500.00,
+05/10/2026,Retail,1000,Bank - Operating,Bank,Bill Payment,BPMT-R-1007,Eastgate Property Trust,Payment for BILL-R-1007,,22500.00
+05/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1002,POS settlement - Bondi,Bondi store takings,5357.89,
+05/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1002,POS settlement - Bondi,Bondi store takings,,5357.89
+05/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1012,POS settlement - Chatswood,Chatswood store takings,5776.06,
+05/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1012,POS settlement - Chatswood,Chatswood store takings,,5776.06
+05/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1022,POS settlement - Parramatta,Parramatta store takings,5766.53,
+05/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1022,POS settlement - Parramatta,Parramatta store takings,,5766.53
+05/10/2026,Wholesale,5000,Cost of goods sold,Cost of Goods Sold,Bill,BILL-W-1002,Granite Peak Manufacturing,Stock purchase PO-4101,12767.45,
+05/10/2026,Wholesale,2000,Accounts Payable,Accounts Payable,Bill,BILL-W-1002,Granite Peak Manufacturing,Stock purchase PO-4101,,12767.45
+05/10/2026,Wholesale,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-W-1009,Eastgate Property Trust,Payment for BILL-W-1009,9800.00,
+05/10/2026,Wholesale,1000,Bank - Operating,Bank,Bill Payment,BPMT-W-1009,Eastgate Property Trust,Payment for BILL-W-1009,,9800.00
+05/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1004,Mulgara Sports,Order SO-5014,9968.14,
+05/10/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1004,Mulgara Sports,Order SO-5014,,9968.14
+06/10/2026,Logistics,6500,Fuel,Expense,Bill,BILL-L-1001,Southern Petroleum Fuel Card,Fleet fuel - weekly statement,2089.95,
+06/10/2026,Logistics,2000,Accounts Payable,Accounts Payable,Bill,BILL-L-1001,Southern Petroleum Fuel Card,Fleet fuel - weekly statement,,2089.95
+06/10/2026,Logistics,1200,Inventory,Other Current Asset,Item Receipt,RCPT-L-1001,Pallet Republic,Pallets and packaging received - PO-3300,5640.00,
+06/10/2026,Logistics,2100,Goods Received Not Invoiced,Other Current Liability,Item Receipt,RCPT-L-1001,Pallet Republic,Pallets and packaging received - PO-3300,,5640.00
+06/10/2026,Retail,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-R-1001,Wattle Bay Council,Corporate gift order CG-706,7877.61,
+06/10/2026,Retail,4300,Sales - Corporate gifting,Income,Invoice,INV-R-1001,Wattle Bay Council,Corporate gift order CG-706,,7877.61
+06/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1005,Saltbush General Store,Order SO-5018,8086.66,
+06/10/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1005,Saltbush General Store,Order SO-5018,,8086.66
+07/10/2026,Logistics,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-L-1001,Southern Petroleum Fuel Card,Payment for BILL-L-1001,2089.95,
+07/10/2026,Logistics,1000,Bank - Operating,Bank,Bill Payment,BPMT-L-1001,Southern Petroleum Fuel Card,Payment for BILL-L-1001,,2089.95
+07/10/2026,Logistics,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-L-1004,Mulgara Sports,Freight services - consignment CN-30021,5347.52,
+07/10/2026,Logistics,4400,Freight & logistics services,Income,Invoice,INV-L-1004,Mulgara Sports,Freight services - consignment CN-30021,,5347.52
+07/10/2026,Retail,5000,Cost of goods sold,Cost of Goods Sold,Bill,BILL-R-1003,Summit Trail Apparel,Store stock PO-6102,16695.58,
+07/10/2026,Retail,2000,Accounts Payable,Accounts Payable,Bill,BILL-R-1003,Summit Trail Apparel,Store stock PO-6102,,16695.58
+07/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1032,Shopfront Payments,Online store payout,3178.86,
+07/10/2026,Retail,4200,Sales - Online,Income,Sales Receipt,SR-R-1032,Shopfront Payments,Online store payout,,3178.86
+07/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1006,Tidewater Marine,Order SO-5022,9660.29,
+07/10/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1006,Tidewater Marine,Order SO-5022,,9660.29
+08/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1003,POS settlement - Bondi,Bondi store takings,5624.84,
+08/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1003,POS settlement - Bondi,Bondi store takings,,5624.84
+08/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1013,POS settlement - Chatswood,Chatswood store takings,5742.92,
+08/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1013,POS settlement - Chatswood,Chatswood store takings,,5742.92
+08/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1023,POS settlement - Parramatta,Parramatta store takings,5319.54,
+08/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1023,POS settlement - Parramatta,Parramatta store takings,,5319.54
+08/10/2026,Wholesale,5000,Cost of goods sold,Cost of Goods Sold,Bill,BILL-W-1003,Pacific Textile Mills,Stock purchase PO-4102,11580.46,
+08/10/2026,Wholesale,2000,Accounts Payable,Accounts Payable,Bill,BILL-W-1003,Pacific Textile Mills,Stock purchase PO-4102,,11580.46
+09/10/2026,Logistics,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-L-1005,Kestrel Camping Supplies,Freight services - consignment CN-30028,4698.96,
+09/10/2026,Logistics,4400,Freight & logistics services,Income,Invoice,INV-L-1005,Kestrel Camping Supplies,Freight services - consignment CN-30028,,4698.96
+09/10/2026,Retail,4200,Sales - Online,Income,Refund,RF-R-1001,Sarah Nguyen,"Refund order #10239 - Sarah Nguyen, sarah.nguyen@example.com, 0412 555 019",201.59,
+09/10/2026,Retail,1000,Bank - Operating,Bank,Refund,RF-R-1001,Sarah Nguyen,"Refund order #10239 - Sarah Nguyen, sarah.nguyen@example.com, 0412 555 019",,201.59
+09/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1007,Ironbark Adventure Co,Order SO-5026,7149.61,
+09/10/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1007,Ironbark Adventure Co,Order SO-5026,,7149.61
+10/10/2026,Logistics,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-L-1007,Cloudnest Software,Payment for BILL-L-1007,900.00,
+10/10/2026,Logistics,1000,Bank - Operating,Bank,Bill Payment,BPMT-L-1007,Cloudnest Software,Payment for BILL-L-1007,,900.00
+10/10/2026,Retail,5000,Cost of goods sold,Cost of Goods Sold,Bill,BILL-R-1004,Granite Peak Manufacturing,Store stock PO-6103,16594.85,
+10/10/2026,Retail,2000,Accounts Payable,Accounts Payable,Bill,BILL-R-1004,Granite Peak Manufacturing,Store stock PO-6103,,16594.85
+10/10/2026,Retail,6200,Marketing,Expense,Bill,BILL-R-1008,Brightline Media,Store window and social ads,4000.00,
+10/10/2026,Retail,2000,Accounts Payable,Accounts Payable,Bill,BILL-R-1008,Brightline Media,Store window and social ads,,4000.00
+10/10/2026,Retail,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-R-1009,Cloudnest Software,Payment for BILL-R-1009,1800.00,
+10/10/2026,Retail,1000,Bank - Operating,Bank,Bill Payment,BPMT-R-1009,Cloudnest Software,Payment for BILL-R-1009,,1800.00
+10/10/2026,Wholesale,6200,Marketing,Expense,Bill,BILL-W-1012,Brightline Media,Trade catalogue ads,2500.00,
+10/10/2026,Wholesale,2000,Accounts Payable,Accounts Payable,Bill,BILL-W-1012,Brightline Media,Trade catalogue ads,,2500.00
+10/10/2026,Wholesale,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-W-1010,Cloudnest Software,Payment for BILL-W-1010,1450.00,
+10/10/2026,Wholesale,1000,Bank - Operating,Bank,Bill Payment,BPMT-W-1010,Cloudnest Software,Payment for BILL-W-1010,,1450.00
+10/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1008,Bluegum Outdoors,Order SO-5030,7834.23,
+10/10/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1008,Bluegum Outdoors,Order SO-5030,,7834.23
+11/10/2026,Logistics,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-L-1006,Bayside Hardware Co,Freight services - consignment CN-30035,4316.92,
+11/10/2026,Logistics,4400,Freight & logistics services,Income,Invoice,INV-L-1006,Bayside Hardware Co,Freight services - consignment CN-30035,,4316.92
+11/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1004,POS settlement - Bondi,Bondi store takings,5589.74,
+11/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1004,POS settlement - Bondi,Bondi store takings,,5589.74
+11/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1014,POS settlement - Chatswood,Chatswood store takings,5250.92,
+11/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1014,POS settlement - Chatswood,Chatswood store takings,,5250.92
+11/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1024,POS settlement - Parramatta,Parramatta store takings,5732.18,
+11/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1024,POS settlement - Parramatta,Parramatta store takings,,5732.18
+11/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1033,Shopfront Payments,Online store payout,3151.83,
+11/10/2026,Retail,4200,Sales - Online,Income,Sales Receipt,SR-R-1033,Shopfront Payments,Online store payout,,3151.83
+11/10/2026,Wholesale,5000,Cost of goods sold,Cost of Goods Sold,Bill,BILL-W-1004,Granite Peak Manufacturing,Stock purchase PO-4103,12646.25,
+11/10/2026,Wholesale,2000,Accounts Payable,Accounts Payable,Bill,BILL-W-1004,Granite Peak Manufacturing,Stock purchase PO-4103,,12646.25
+11/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1009,Bayside Hardware Co,Order SO-5034,8750.08,
+11/10/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1009,Bayside Hardware Co,Order SO-5034,,8750.08
+12/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1010,Ridgeline Outfitters,Order SO-5038,7919.09,
+12/10/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1010,Ridgeline Outfitters,Order SO-5038,,7919.09
+13/10/2026,Logistics,6500,Fuel,Expense,Bill,BILL-L-1002,Southern Petroleum Fuel Card,Fleet fuel - weekly statement,2142.80,
+13/10/2026,Logistics,2000,Accounts Payable,Accounts Payable,Bill,BILL-L-1002,Southern Petroleum Fuel Card,Fleet fuel - weekly statement,,2142.80
+13/10/2026,Logistics,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-L-1007,Saltbush General Store,Freight services - consignment CN-30042,4788.97,
+13/10/2026,Logistics,4400,Freight & logistics services,Income,Invoice,INV-L-1007,Saltbush General Store,Freight services - consignment CN-30042,,4788.97
+13/10/2026,Retail,5000,Cost of goods sold,Cost of Goods Sold,Bill,BILL-R-1005,Summit Trail Apparel,Store stock PO-6104,16678.79,
+13/10/2026,Retail,2000,Accounts Payable,Accounts Payable,Bill,BILL-R-1005,Summit Trail Apparel,Store stock PO-6104,,16678.79
+13/10/2026,Retail,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-R-1002,Kestrel Events Pty Ltd,Corporate gift order CG-713,8162.95,
+13/10/2026,Retail,4300,Sales - Corporate gifting,Income,Invoice,INV-R-1002,Kestrel Events Pty Ltd,Corporate gift order CG-713,,8162.95
+13/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1011,Kestrel Camping Supplies,Order SO-5042,9806.80,
+13/10/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1011,Kestrel Camping Supplies,Order SO-5042,,9806.80
+14/10/2026,Logistics,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-L-1002,Southern Petroleum Fuel Card,Payment for BILL-L-1002,2142.80,
+14/10/2026,Logistics,1000,Bank - Operating,Bank,Bill Payment,BPMT-L-1002,Southern Petroleum Fuel Card,Payment for BILL-L-1002,,2142.80
+14/10/2026,Logistics,6000,Wages & salaries,Expense,Expense,EXP-L-1001,Payroll,Fortnightly payroll,15820.41,
+14/10/2026,Logistics,1000,Bank - Operating,Bank,Expense,EXP-L-1001,Payroll,Fortnightly payroll,,15820.41
+14/10/2026,Retail,6000,Wages & salaries,Expense,Expense,EXP-R-1001,Payroll,Fortnightly payroll,28078.74,
+14/10/2026,Retail,1000,Bank - Operating,Bank,Expense,EXP-R-1001,Payroll,Fortnightly payroll,,28078.74
+14/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1005,POS settlement - Bondi,Bondi store takings,5414.84,
+14/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1005,POS settlement - Bondi,Bondi store takings,,5414.84
+14/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1015,POS settlement - Chatswood,Chatswood store takings,5298.57,
+14/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1015,POS settlement - Chatswood,Chatswood store takings,,5298.57
+14/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1025,POS settlement - Parramatta,Parramatta store takings,5226.45,
+14/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1025,POS settlement - Parramatta,Parramatta store takings,,5226.45
+14/10/2026,Wholesale,5000,Cost of goods sold,Cost of Goods Sold,Bill,BILL-W-1005,Pacific Textile Mills,Stock purchase PO-4104,11539.43,
+14/10/2026,Wholesale,2000,Accounts Payable,Accounts Payable,Bill,BILL-W-1005,Pacific Textile Mills,Stock purchase PO-4104,,11539.43
+14/10/2026,Wholesale,6000,Wages & salaries,Expense,Expense,EXP-W-1001,Payroll,Fortnightly payroll,21006.59,
+14/10/2026,Wholesale,1000,Bank - Operating,Bank,Expense,EXP-W-1001,Payroll,Fortnightly payroll,,21006.59
+15/10/2026,Logistics,2100,Goods Received Not Invoiced,Other Current Liability,Bill,BILL-L-1008,Pallet Republic,Supplier invoice for PO-3300,5640.00,
+15/10/2026,Logistics,2000,Accounts Payable,Accounts Payable,Bill,BILL-L-1008,Pallet Republic,Supplier invoice for PO-3300,,5640.00
+15/10/2026,Logistics,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-L-1008,Tidewater Marine,Freight services - consignment CN-30049,5277.89,
+15/10/2026,Logistics,4400,Freight & logistics services,Income,Invoice,INV-L-1008,Tidewater Marine,Freight services - consignment CN-30049,,5277.89
+15/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1034,Shopfront Payments,Online store payout,3160.56,
+15/10/2026,Retail,4200,Sales - Online,Income,Sales Receipt,SR-R-1034,Shopfront Payments,Online store payout,,3160.56
+15/10/2026,Wholesale,6600,Professional fees,Expense,Bill,BILL-W-1037,Hollis & Grant Accountants,FY26 audit support,3200.00,
+15/10/2026,Wholesale,2000,Accounts Payable,Accounts Payable,Bill,BILL-W-1037,Hollis & Grant Accountants,FY26 audit support,,3200.00
+15/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1012,Mulgara Sports,Order SO-5046,8369.64,
+15/10/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1012,Mulgara Sports,Order SO-5046,,8369.64
+16/10/2026,Logistics,6510,Vehicle maintenance,Expense,Bill,BILL-L-1005,Northshore Freight Parts,Truck servicing,1200.00,
+16/10/2026,Logistics,2000,Accounts Payable,Accounts Payable,Bill,BILL-L-1005,Northshore Freight Parts,Truck servicing,,1200.00
+16/10/2026,Logistics,1000,Bank - Operating,Bank,Payment,PMT-L-1001,Bayside Hardware Co,Payment for INV-L-1001,4494.41,
+16/10/2026,Logistics,1100,Accounts Receivable,Accounts Receivable,Payment,PMT-L-1001,Bayside Hardware Co,Payment for INV-L-1001,,4494.41
+16/10/2026,Retail,5000,Cost of goods sold,Cost of Goods Sold,Bill,BILL-R-1006,Granite Peak Manufacturing,Store stock PO-6105,16755.41,
+16/10/2026,Retail,2000,Accounts Payable,Accounts Payable,Bill,BILL-R-1006,Granite Peak Manufacturing,Store stock PO-6105,,16755.41
+16/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1013,Saltbush General Store,Order SO-5050,8360.84,
+16/10/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1013,Saltbush General Store,Order SO-5050,,8360.84
+17/10/2026,Logistics,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-L-1009,Mulgara Sports,Freight services - consignment CN-30056,5113.91,
+17/10/2026,Logistics,4400,Freight & logistics services,Income,Invoice,INV-L-1009,Mulgara Sports,Freight services - consignment CN-30056,,5113.91
+17/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1006,POS settlement - Bondi,Bondi store takings,5236.45,
+17/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1006,POS settlement - Bondi,Bondi store takings,,5236.45
+17/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1016,POS settlement - Chatswood,Chatswood store takings,5722.44,
+17/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1016,POS settlement - Chatswood,Chatswood store takings,,5722.44
+17/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1026,POS settlement - Parramatta,Parramatta store takings,5723.24,
+17/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1026,POS settlement - Parramatta,Parramatta store takings,,5723.24
+17/10/2026,Wholesale,5000,Cost of goods sold,Cost of Goods Sold,Bill,BILL-W-1006,Granite Peak Manufacturing,Stock purchase PO-4105,12150.34,
+17/10/2026,Wholesale,2000,Accounts Payable,Accounts Payable,Bill,BILL-W-1006,Granite Peak Manufacturing,Stock purchase PO-4105,,12150.34
+18/10/2026,Retail,6400,Utilities,Expense,Bill,BILL-R-1010,Gridline Energy,Electricity - 3 stores,2365.67,
+18/10/2026,Retail,2000,Accounts Payable,Accounts Payable,Bill,BILL-R-1010,Gridline Energy,Electricity - 3 stores,,2365.67
+18/10/2026,Wholesale,1000,Bank - Operating,Bank,Payment,PMT-W-1003,Kestrel Camping Supplies,Payment for INV-W-1003,9515.73,
+18/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Payment,PMT-W-1003,Kestrel Camping Supplies,Payment for INV-W-1003,,9515.73
+19/10/2026,Logistics,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-L-1010,Kestrel Camping Supplies,Freight services - consignment CN-30063,5679.73,
+19/10/2026,Logistics,4400,Freight & logistics services,Income,Invoice,INV-L-1010,Kestrel Camping Supplies,Freight services - consignment CN-30063,,5679.73
+19/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1035,Shopfront Payments,Online store payout,2931.30,
+19/10/2026,Retail,4200,Sales - Online,Income,Sales Receipt,SR-R-1035,Shopfront Payments,Online store payout,,2931.30
+19/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1014,Tidewater Marine,Order SO-5054,9295.70,
+19/10/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1014,Tidewater Marine,Order SO-5054,,9295.70
+19/10/2026,Wholesale,1000,Bank - Operating,Bank,Payment,PMT-W-1001,Bayside Hardware Co,Payment for INV-W-1001,7357.88,
+19/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Payment,PMT-W-1001,Bayside Hardware Co,Payment for INV-W-1001,,7357.88
+20/10/2026,Logistics,6500,Fuel,Expense,Bill,BILL-L-1003,Southern Petroleum Fuel Card,Fleet fuel - weekly statement,2213.24,
+20/10/2026,Logistics,2000,Accounts Payable,Accounts Payable,Bill,BILL-L-1003,Southern Petroleum Fuel Card,Fleet fuel - weekly statement,,2213.24
+20/10/2026,Logistics,1200,Inventory,Other Current Asset,Item Receipt,RCPT-L-1002,Pallet Republic,Pallets and packaging received - PO-3301,7215.50,
+20/10/2026,Logistics,2100,Goods Received Not Invoiced,Other Current Liability,Item Receipt,RCPT-L-1002,Pallet Republic,Pallets and packaging received - PO-3301,,7215.50
+20/10/2026,Retail,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-R-1003,Coral Coast Events,Corporate gift order CG-720,8646.73,
+20/10/2026,Retail,4300,Sales - Corporate gifting,Income,Invoice,INV-R-1003,Coral Coast Events,Corporate gift order CG-720,,8646.73
+20/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1007,POS settlement - Bondi,Bondi store takings,5437.83,
+20/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1007,POS settlement - Bondi,Bondi store takings,,5437.83
+20/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1017,POS settlement - Chatswood,Chatswood store takings,5450.24,
+20/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1017,POS settlement - Chatswood,Chatswood store takings,,5450.24
+20/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1027,POS settlement - Parramatta,Parramatta store takings,5200.34,
+20/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1027,POS settlement - Parramatta,Parramatta store takings,,5200.34
+20/10/2026,Wholesale,5000,Cost of goods sold,Cost of Goods Sold,Bill,BILL-W-1007,Pacific Textile Mills,Stock purchase PO-4106,12800.01,
+20/10/2026,Wholesale,2000,Accounts Payable,Accounts Payable,Bill,BILL-W-1007,Pacific Textile Mills,Stock purchase PO-4106,,12800.01
+20/10/2026,Wholesale,6400,Utilities,Expense,Bill,BILL-W-1011,Gridline Energy,Electricity,1081.07,
+20/10/2026,Wholesale,2000,Accounts Payable,Accounts Payable,Bill,BILL-W-1011,Gridline Energy,Electricity,,1081.07
+20/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1015,Ironbark Adventure Co,Order SO-5058,9695.60,
+20/10/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1015,Ironbark Adventure Co,Order SO-5058,,9695.60
+20/10/2026,Wholesale,1000,Bank - Operating,Bank,Payment,PMT-W-1002,Ridgeline Outfitters,Payment for INV-W-1002,9364.97,
+20/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Payment,PMT-W-1002,Ridgeline Outfitters,Payment for INV-W-1002,,9364.97
+20/10/2026,Wholesale,1000,Bank - Operating,Bank,Payment,PMT-W-1005,Saltbush General Store,Payment for INV-W-1005,8086.66,
+20/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Payment,PMT-W-1005,Saltbush General Store,Payment for INV-W-1005,,8086.66
+21/10/2026,Logistics,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-L-1003,Southern Petroleum Fuel Card,Payment for BILL-L-1003,2213.24,
+21/10/2026,Logistics,1000,Bank - Operating,Bank,Bill Payment,BPMT-L-1003,Southern Petroleum Fuel Card,Payment for BILL-L-1003,,2213.24
+21/10/2026,Logistics,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-L-1011,Bayside Hardware Co,Freight services - consignment CN-30070,5473.52,
+21/10/2026,Logistics,4400,Freight & logistics services,Income,Invoice,INV-L-1011,Bayside Hardware Co,Freight services - consignment CN-30070,,5473.52
+21/10/2026,Logistics,1000,Bank - Operating,Bank,Payment,PMT-L-1004,Mulgara Sports,Payment for INV-L-1004,5347.52,
+21/10/2026,Logistics,1100,Accounts Receivable,Accounts Receivable,Payment,PMT-L-1004,Mulgara Sports,Payment for INV-L-1004,,5347.52
+21/10/2026,Retail,1000,Bank - Operating,Bank,Payment,PMT-R-1001,Wattle Bay Council,Payment for INV-R-1001,7877.61,
+21/10/2026,Retail,1100,Accounts Receivable,Accounts Receivable,Payment,PMT-R-1001,Wattle Bay Council,Payment for INV-R-1001,,7877.61
+21/10/2026,Retail,4200,Sales - Online,Income,Refund,RF-R-1002,James Whitaker,"Refund order #10251 - James Whitaker, j.whitaker@example.com, 0423 555 871",200.20,
+21/10/2026,Retail,1000,Bank - Operating,Bank,Refund,RF-R-1002,James Whitaker,"Refund order #10251 - James Whitaker, j.whitaker@example.com, 0423 555 871",,200.20
+21/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1016,Bluegum Outdoors,Order SO-5062,8890.94,
+21/10/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1016,Bluegum Outdoors,Order SO-5062,,8890.94
+22/10/2026,Retail,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-R-1001,Summit Trail Apparel,Payment for BILL-R-1001,16551.28,
+22/10/2026,Retail,1000,Bank - Operating,Bank,Bill Payment,BPMT-R-1001,Summit Trail Apparel,Payment for BILL-R-1001,,16551.28
+22/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1017,Bayside Hardware Co,Order SO-5066,7874.65,
+22/10/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1017,Bayside Hardware Co,Order SO-5066,,7874.65
+23/10/2026,Logistics,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-L-1005,Northshore Freight Parts,Payment for BILL-L-1005,1200.00,
+23/10/2026,Logistics,1000,Bank - Operating,Bank,Bill Payment,BPMT-L-1005,Northshore Freight Parts,Payment for BILL-L-1005,,1200.00
+23/10/2026,Logistics,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-L-1012,Saltbush General Store,Freight services - consignment CN-30077,4817.70,
+23/10/2026,Logistics,4400,Freight & logistics services,Income,Invoice,INV-L-1012,Saltbush General Store,Freight services - consignment CN-30077,,4817.70
+23/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1008,POS settlement - Bondi,Bondi store takings,5562.66,
+23/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1008,POS settlement - Bondi,Bondi store takings,,5562.66
+23/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1018,POS settlement - Chatswood,Chatswood store takings,5427.94,
+23/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1018,POS settlement - Chatswood,Chatswood store takings,,5427.94
+23/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1028,POS settlement - Parramatta,Parramatta store takings,5329.53,
+23/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1028,POS settlement - Parramatta,Parramatta store takings,,5329.53
+23/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1036,Shopfront Payments,Online store payout,3143.31,
+23/10/2026,Retail,4200,Sales - Online,Income,Sales Receipt,SR-R-1036,Shopfront Payments,Online store payout,,3143.31
+23/10/2026,Wholesale,5000,Cost of goods sold,Cost of Goods Sold,Bill,BILL-W-1008,Granite Peak Manufacturing,Stock purchase PO-4107,12793.59,
+23/10/2026,Wholesale,2000,Accounts Payable,Accounts Payable,Bill,BILL-W-1008,Granite Peak Manufacturing,Stock purchase PO-4107,,12793.59
+23/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1018,Ridgeline Outfitters,Order SO-5070,8913.06,
+23/10/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1018,Ridgeline Outfitters,Order SO-5070,,8913.06
+24/10/2026,Logistics,1000,Bank - Operating,Bank,Payment,PMT-L-1003,Tidewater Marine,Payment for INV-L-1003,4482.15,
+24/10/2026,Logistics,1100,Accounts Receivable,Accounts Receivable,Payment,PMT-L-1003,Tidewater Marine,Payment for INV-L-1003,,4482.15
+24/10/2026,Retail,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-R-1008,Brightline Media,Payment for BILL-R-1008,4000.00,
+24/10/2026,Retail,1000,Bank - Operating,Bank,Bill Payment,BPMT-R-1008,Brightline Media,Payment for BILL-R-1008,,4000.00
+24/10/2026,Retail,6000,Wages & salaries,Expense,Expense,EXP-R-1002,Payroll,Fortnightly payroll,27849.25,
+24/10/2026,Retail,1000,Bank - Operating,Bank,Expense,EXP-R-1002,Payroll,Fortnightly payroll,,27849.25
+24/10/2026,Wholesale,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-W-1012,Brightline Media,Payment for BILL-W-1012,2500.00,
+24/10/2026,Wholesale,1000,Bank - Operating,Bank,Bill Payment,BPMT-W-1012,Brightline Media,Payment for BILL-W-1012,,2500.00
+24/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1019,Kestrel Camping Supplies,Order SO-5074,8499.81,
+24/10/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1019,Kestrel Camping Supplies,Order SO-5074,,8499.81
+25/10/2026,Logistics,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-L-1008,Pallet Republic,Payment for BILL-L-1008,5640.00,
+25/10/2026,Logistics,1000,Bank - Operating,Bank,Bill Payment,BPMT-L-1008,Pallet Republic,Payment for BILL-L-1008,,5640.00
+25/10/2026,Logistics,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-L-1013,Tidewater Marine,Freight services - consignment CN-30084,5083.90,
+25/10/2026,Logistics,4400,Freight & logistics services,Income,Invoice,INV-L-1013,Tidewater Marine,Freight services - consignment CN-30084,,5083.90
+25/10/2026,Retail,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-R-1002,Granite Peak Manufacturing,Payment for BILL-R-1002,16705.21,
+25/10/2026,Retail,1000,Bank - Operating,Bank,Bill Payment,BPMT-R-1002,Granite Peak Manufacturing,Payment for BILL-R-1002,,16705.21
+25/10/2026,Retail,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-R-1010,Gridline Energy,Payment for BILL-R-1010,2365.67,
+25/10/2026,Retail,1000,Bank - Operating,Bank,Bill Payment,BPMT-R-1010,Gridline Energy,Payment for BILL-R-1010,,2365.67
+25/10/2026,Wholesale,1000,Bank - Operating,Bank,Payment,PMT-W-1004,Mulgara Sports,Payment for INV-W-1004,9968.14,
+25/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Payment,PMT-W-1004,Mulgara Sports,Payment for INV-W-1004,,9968.14
+26/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1009,POS settlement - Bondi,Bondi store takings,5594.10,
+26/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1009,POS settlement - Bondi,Bondi store takings,,5594.10
+26/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1019,POS settlement - Chatswood,Chatswood store takings,5350.82,
+26/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1019,POS settlement - Chatswood,Chatswood store takings,,5350.82
+26/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1029,POS settlement - Parramatta,Parramatta store takings,5463.42,
+26/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1029,POS settlement - Parramatta,Parramatta store takings,,5463.42
+26/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1020,Mulgara Sports,Order SO-5078,9493.72,
+26/10/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1020,Mulgara Sports,Order SO-5078,,9493.72
+26/10/2026,Wholesale,1000,Bank - Operating,Bank,Payment,PMT-W-1010,Ridgeline Outfitters,Payment for INV-W-1010,7919.09,
+26/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Payment,PMT-W-1010,Ridgeline Outfitters,Payment for INV-W-1010,,7919.09
+27/10/2026,Logistics,6500,Fuel,Expense,Bill,BILL-L-1004,Southern Petroleum Fuel Card,Fleet fuel - weekly statement,2172.06,
+27/10/2026,Logistics,2000,Accounts Payable,Accounts Payable,Bill,BILL-L-1004,Southern Petroleum Fuel Card,Fleet fuel - weekly statement,,2172.06
+27/10/2026,Logistics,6000,Wages & salaries,Expense,Expense,EXP-L-1002,Payroll,Fortnightly payroll,16065.54,
+27/10/2026,Logistics,1000,Bank - Operating,Bank,Expense,EXP-L-1002,Payroll,Fortnightly payroll,,16065.54
+27/10/2026,Logistics,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-L-1014,Mulgara Sports,Freight services - consignment CN-30091,4524.91,
+27/10/2026,Logistics,4400,Freight & logistics services,Income,Invoice,INV-L-1014,Mulgara Sports,Freight services - consignment CN-30091,,4524.91
+27/10/2026,Retail,6700,Bank & merchant fees,Expense,Expense,EXP-R-1003,Coastal Merchant Services,Card merchant fees,660.06,
+27/10/2026,Retail,1000,Bank - Operating,Bank,Expense,EXP-R-1003,Coastal Merchant Services,Card merchant fees,,660.06
+27/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1037,Shopfront Payments,Online store payout,3149.72,
+27/10/2026,Retail,4200,Sales - Online,Income,Sales Receipt,SR-R-1037,Shopfront Payments,Online store payout,,3149.72
+27/10/2026,Wholesale,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-W-1011,Gridline Energy,Payment for BILL-W-1011,1081.07,
+27/10/2026,Wholesale,1000,Bank - Operating,Bank,Bill Payment,BPMT-W-1011,Gridline Energy,Payment for BILL-W-1011,,1081.07
+27/10/2026,Wholesale,6000,Wages & salaries,Expense,Expense,EXP-W-1002,Payroll,Fortnightly payroll,20808.27,
+27/10/2026,Wholesale,1000,Bank - Operating,Bank,Expense,EXP-W-1002,Payroll,Fortnightly payroll,,20808.27
+27/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1021,Saltbush General Store,Order SO-5082,7005.04,
+27/10/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1021,Saltbush General Store,Order SO-5082,,7005.04
+27/10/2026,Wholesale,1000,Bank - Operating,Bank,Payment,PMT-W-1006,Tidewater Marine,Payment for INV-W-1006,9660.29,
+27/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Payment,PMT-W-1006,Tidewater Marine,Payment for INV-W-1006,,9660.29
+28/10/2026,Logistics,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-L-1004,Southern Petroleum Fuel Card,Payment for BILL-L-1004,2172.06,
+28/10/2026,Logistics,1000,Bank - Operating,Bank,Bill Payment,BPMT-L-1004,Southern Petroleum Fuel Card,Payment for BILL-L-1004,,2172.06
+28/10/2026,Logistics,5100,Packaging consumed,Cost of Goods Sold,Journal,JNL-L-1001,,Packaging consumed this month,9148.05,
+28/10/2026,Logistics,1200,Inventory,Other Current Asset,Journal,JNL-L-1001,,Packaging consumed this month,,9148.05
+28/10/2026,Logistics,1000,Bank - Operating,Bank,Payment,PMT-L-1002,Saltbush General Store,Payment for INV-L-1002,5167.37,
+28/10/2026,Logistics,1100,Accounts Receivable,Accounts Receivable,Payment,PMT-L-1002,Saltbush General Store,Payment for INV-L-1002,,5167.37
+28/10/2026,Retail,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-R-1003,Summit Trail Apparel,Payment for BILL-R-1003,16695.58,
+28/10/2026,Retail,1000,Bank - Operating,Bank,Bill Payment,BPMT-R-1003,Summit Trail Apparel,Payment for BILL-R-1003,,16695.58
+28/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1022,Tidewater Marine,Order SO-5086,7993.95,
+28/10/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1022,Tidewater Marine,Order SO-5086,,7993.95
+29/10/2026,Logistics,2100,Goods Received Not Invoiced,Other Current Liability,Bill,BILL-L-1009,Pallet Republic,Supplier invoice for PO-3301,7215.50,
+29/10/2026,Logistics,2000,Accounts Payable,Accounts Payable,Bill,BILL-L-1009,Pallet Republic,Supplier invoice for PO-3301,,7215.50
+29/10/2026,Logistics,1000,Bank - Operating,Bank,Payment,PMT-L-1007,Saltbush General Store,Payment for INV-L-1007,4788.97,
+29/10/2026,Logistics,1100,Accounts Receivable,Accounts Receivable,Payment,PMT-L-1007,Saltbush General Store,Payment for INV-L-1007,,4788.97
+29/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1010,POS settlement - Bondi,Bondi store takings,5387.85,
+29/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1010,POS settlement - Bondi,Bondi store takings,,5387.85
+29/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1020,POS settlement - Chatswood,Chatswood store takings,5715.77,
+29/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1020,POS settlement - Chatswood,Chatswood store takings,,5715.77
+29/10/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1030,POS settlement - Parramatta,Parramatta store takings,5305.69,
+29/10/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1030,POS settlement - Parramatta,Parramatta store takings,,5305.69
+30/10/2026,Wholesale,1000,Bank - Operating,Bank,Payment,PMT-W-1008,Bluegum Outdoors,Payment for INV-W-1008,7834.23,
+30/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Payment,PMT-W-1008,Bluegum Outdoors,Payment for INV-W-1008,,7834.23
+30/10/2026,Wholesale,1000,Bank - Operating,Bank,Payment,PMT-W-1012,Mulgara Sports,Payment for INV-W-1012,8369.64,
+30/10/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Payment,PMT-W-1012,Mulgara Sports,Payment for INV-W-1012,,8369.64
+31/10/2026,Logistics,1000,Bank - Operating,Bank,Payment,PMT-L-1005,Kestrel Camping Supplies,Payment for INV-L-1005,4698.96,
+31/10/2026,Logistics,1100,Accounts Receivable,Accounts Receivable,Payment,PMT-L-1005,Kestrel Camping Supplies,Payment for INV-L-1005,,4698.96
+31/10/2026,Retail,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-R-1004,Granite Peak Manufacturing,Payment for BILL-R-1004,16594.85,
+31/10/2026,Retail,1000,Bank - Operating,Bank,Bill Payment,BPMT-R-1004,Granite Peak Manufacturing,Payment for BILL-R-1004,,16594.85
+01/11/2026,Logistics,6100,Rent,Expense,Bill,BILL-L-1015,Eastgate Property Trust,Warehouse rent Nov 2026 - ABN 51 824 753 556,6000.00,
+01/11/2026,Logistics,2000,Accounts Payable,Accounts Payable,Bill,BILL-L-1015,Eastgate Property Trust,Warehouse rent Nov 2026 - ABN 51 824 753 556,,6000.00
+01/11/2026,Logistics,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-L-1015,Bayside Hardware Co,Freight services - consignment CN-30100,5639.22,
+01/11/2026,Logistics,4400,Freight & logistics services,Income,Invoice,INV-L-1015,Bayside Hardware Co,Freight services - consignment CN-30100,,5639.22
+01/11/2026,Retail,5000,Cost of goods sold,Cost of Goods Sold,Bill,BILL-R-1011,Summit Trail Apparel,Store stock PO-6100,16200.56,
+01/11/2026,Retail,2000,Accounts Payable,Accounts Payable,Bill,BILL-R-1011,Summit Trail Apparel,Store stock PO-6100,,16200.56
+01/11/2026,Retail,6100,Rent,Expense,Bill,BILL-R-1017,Eastgate Property Trust,Store rent Nov 2026 - ABN 51 824 753 556,22500.00,
+01/11/2026,Retail,2000,Accounts Payable,Accounts Payable,Bill,BILL-R-1017,Eastgate Property Trust,Store rent Nov 2026 - ABN 51 824 753 556,,22500.00
+01/11/2026,Wholesale,6100,Rent,Expense,Bill,BILL-W-1021,Eastgate Property Trust,Showroom rent Nov 2026 - ABN 51 824 753 556,9800.00,
+01/11/2026,Wholesale,2000,Accounts Payable,Accounts Payable,Bill,BILL-W-1021,Eastgate Property Trust,Showroom rent Nov 2026 - ABN 51 824 753 556,,9800.00
+01/11/2026,Wholesale,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-W-1001,Pacific Textile Mills,Payment for BILL-W-1001,12190.50,
+01/11/2026,Wholesale,1000,Bank - Operating,Bank,Bill Payment,BPMT-W-1001,Pacific Textile Mills,Payment for BILL-W-1001,,12190.50
+01/11/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1023,Bayside Hardware Co,Order SO-5142,8982.63,
+01/11/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1023,Bayside Hardware Co,Order SO-5142,,8982.63
+01/11/2026,Wholesale,1000,Bank - Operating,Bank,Payment,PMT-W-1011,Kestrel Camping Supplies,Payment for INV-W-1011,9806.80,
+01/11/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Payment,PMT-W-1011,Kestrel Camping Supplies,Payment for INV-W-1011,,9806.80
+02/11/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1038,POS settlement - Bondi,Bondi store takings,5661.89,
+02/11/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1038,POS settlement - Bondi,Bondi store takings,,5661.89
+02/11/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1048,POS settlement - Chatswood,Chatswood store takings,5425.44,
+02/11/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1048,POS settlement - Chatswood,Chatswood store takings,,5425.44
+02/11/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1058,POS settlement - Parramatta,Parramatta store takings,5356.54,
+02/11/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1058,POS settlement - Parramatta,Parramatta store takings,,5356.54
+02/11/2026,Wholesale,5000,Cost of goods sold,Cost of Goods Sold,Bill,BILL-W-1013,Pacific Textile Mills,Stock purchase PO-4100,11577.33,
+02/11/2026,Wholesale,2000,Accounts Payable,Accounts Payable,Bill,BILL-W-1013,Pacific Textile Mills,Stock purchase PO-4100,,11577.33
+02/11/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1024,Ridgeline Outfitters,Order SO-5146,9223.41,
+02/11/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1024,Ridgeline Outfitters,Order SO-5146,,9223.41
+03/11/2026,Logistics,6300,Software & IT,Expense,Bill,BILL-L-1016,Cloudnest Software,Warehouse system subscription,900.00,
+03/11/2026,Logistics,2000,Accounts Payable,Accounts Payable,Bill,BILL-L-1016,Cloudnest Software,Warehouse system subscription,,900.00
+03/11/2026,Logistics,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-L-1016,Saltbush General Store,Freight services - consignment CN-30107,4625.36,
+03/11/2026,Logistics,4400,Freight & logistics services,Income,Invoice,INV-L-1016,Saltbush General Store,Freight services - consignment CN-30107,,4625.36
+03/11/2026,Retail,6300,Software & IT,Expense,Bill,BILL-R-1019,Cloudnest Software,POS and ecommerce subscription,1800.00,
+03/11/2026,Retail,2000,Accounts Payable,Accounts Payable,Bill,BILL-R-1019,Cloudnest Software,POS and ecommerce subscription,,1800.00
+03/11/2026,Retail,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-R-1005,Summit Trail Apparel,Payment for BILL-R-1005,16678.79,
+03/11/2026,Retail,1000,Bank - Operating,Bank,Bill Payment,BPMT-R-1005,Summit Trail Apparel,Payment for BILL-R-1005,,16678.79
+03/11/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1068,Shopfront Payments,Online store payout,2951.95,
+03/11/2026,Retail,4200,Sales - Online,Income,Sales Receipt,SR-R-1068,Shopfront Payments,Online store payout,,2951.95
+03/11/2026,Wholesale,6300,Software & IT,Expense,Bill,BILL-W-1022,Cloudnest Software,Subscription,1450.00,
+03/11/2026,Wholesale,2000,Accounts Payable,Accounts Payable,Bill,BILL-W-1022,Cloudnest Software,Subscription,,1450.00
+03/11/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1025,Kestrel Camping Supplies,Order SO-5150,7922.82,
+03/11/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1025,Kestrel Camping Supplies,Order SO-5150,,7922.82
+03/11/2026,Wholesale,1000,Bank - Operating,Bank,Payment,PMT-W-1015,Ironbark Adventure Co,Payment for INV-W-1015,9695.60,
+03/11/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Payment,PMT-W-1015,Ironbark Adventure Co,Payment for INV-W-1015,,9695.60
+04/11/2026,Logistics,1200,Inventory,Other Current Asset,Item Receipt,RCPT-L-1003,Pallet Republic,Pallets and packaging received - PO-3310,6980.00,
+04/11/2026,Logistics,2100,Goods Received Not Invoiced,Other Current Liability,Item Receipt,RCPT-L-1003,Pallet Republic,Pallets and packaging received - PO-3310,,6980.00
+04/11/2026,Retail,5000,Cost of goods sold,Cost of Goods Sold,Bill,BILL-R-1012,Granite Peak Manufacturing,Store stock PO-6101,16344.98,
+04/11/2026,Retail,2000,Accounts Payable,Accounts Payable,Bill,BILL-R-1012,Granite Peak Manufacturing,Store stock PO-6101,,16344.98
+04/11/2026,Wholesale,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-W-1002,Granite Peak Manufacturing,Payment for BILL-W-1002,12767.45,
+04/11/2026,Wholesale,1000,Bank - Operating,Bank,Bill Payment,BPMT-W-1002,Granite Peak Manufacturing,Payment for BILL-W-1002,,12767.45
+04/11/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1026,Mulgara Sports,Order SO-5154,7869.50,
+04/11/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1026,Mulgara Sports,Order SO-5154,,7869.50
+05/11/2026,Logistics,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-L-1015,Eastgate Property Trust,Payment for BILL-L-1015,6000.00,
+05/11/2026,Logistics,1000,Bank - Operating,Bank,Bill Payment,BPMT-L-1015,Eastgate Property Trust,Payment for BILL-L-1015,,6000.00
+05/11/2026,Logistics,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-L-1017,Tidewater Marine,Freight services - consignment CN-30114,5655.63,
+05/11/2026,Logistics,4400,Freight & logistics services,Income,Invoice,INV-L-1017,Tidewater Marine,Freight services - consignment CN-30114,,5655.63
+05/11/2026,Logistics,1000,Bank - Operating,Bank,Payment,PMT-L-1008,Tidewater Marine,Payment for INV-L-1008,5277.89,
+05/11/2026,Logistics,1100,Accounts Receivable,Accounts Receivable,Payment,PMT-L-1008,Tidewater Marine,Payment for INV-L-1008,,5277.89
+05/11/2026,Retail,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-R-1017,Eastgate Property Trust,Payment for BILL-R-1017,22500.00,
+05/11/2026,Retail,1000,Bank - Operating,Bank,Bill Payment,BPMT-R-1017,Eastgate Property Trust,Payment for BILL-R-1017,,22500.00
+05/11/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1039,POS settlement - Bondi,Bondi store takings,5612.37,
+05/11/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1039,POS settlement - Bondi,Bondi store takings,,5612.37
+05/11/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1049,POS settlement - Chatswood,Chatswood store takings,5796.56,
+05/11/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1049,POS settlement - Chatswood,Chatswood store takings,,5796.56
+05/11/2026,Retail,1000,Bank - Operating,Bank,Sales Receipt,SR-R-1059,POS settlement - Parramatta,Parramatta store takings,5716.41,
+05/11/2026,Retail,4100,Sales - Retail stores,Income,Sales Receipt,SR-R-1059,POS settlement - Parramatta,Parramatta store takings,,5716.41
+05/11/2026,Wholesale,5000,Cost of goods sold,Cost of Goods Sold,Bill,BILL-W-1014,Granite Peak Manufacturing,Stock purchase PO-4101,12037.94,
+05/11/2026,Wholesale,2000,Accounts Payable,Accounts Payable,Bill,BILL-W-1014,Granite Peak Manufacturing,Stock purchase PO-4101,,12037.94
+05/11/2026,Wholesale,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-W-1021,Eastgate Property Trust,Payment for BILL-W-1021,9800.00,
+05/11/2026,Wholesale,1000,Bank - Operating,Bank,Bill Payment,BPMT-W-1021,Eastgate Property Trust,Payment for BILL-W-1021,,9800.00
+05/11/2026,Wholesale,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-W-1029,Hollis & Grant Accountants,Payment for BILL-W-1037,3200.00,
+05/11/2026,Wholesale,1000,Bank - Operating,Bank,Bill Payment,BPMT-W-1029,Hollis & Grant Accountants,Payment for BILL-W-1037,,3200.00
+05/11/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-W-1027,Saltbush General Store,Order SO-5158,7452.34,
+05/11/2026,Wholesale,4000,Sales - Wholesale,Income,Invoice,INV-W-1027,Saltbush General Store,Order SO-5158,,7452.34
+06/11/2026,Logistics,6500,Fuel,Expense,Bill,BILL-L-1010,Southern Petroleum Fuel Card,Fleet fuel - weekly statement,2115.75,
+06/11/2026,Logistics,2000,Accounts Payable,Accounts Payable,Bill,BILL-L-1010,Southern Petroleum Fuel Card,Fleet fuel - weekly statement,,2115.75
+06/11/2026,Logistics,1000,Bank - Operating,Bank,Payment,PMT-L-1006,Bayside Hardware Co,Payment for INV-L-1006,4316.92,
+06/11/2026,Logistics,1100,Accounts Receivable,Accounts Receivable,Payment,PMT-L-1006,Bayside Hardware Co,Payment for INV-L-1006,,4316.92
+06/11/2026,Retail,2000,Accounts Payable,Accounts Payable,Bill Payment,BPMT-R-1006,Granite Peak Manufacturing,Payment for BILL-R-1006,16755.41,
+06/11/2026,Retail,1000,Bank - Operating,Bank,Bill Payment,BPMT-R-1006,Granite Peak Manufacturing,Payment for BILL-R-1006,,16755.41
+06/11/2026,Retail,1100,Accounts Receivable,Accounts Receivable,Invoice,INV-R-1004,Wattle Bay Council,Corporate gift order CG-706,8579.71,
+06/11/2026,Retail,4300,Sales - Corporate gifting,Income,Invoice,INV-R-1004,Wattle Bay Council,Corporate gift order CG-706,,8579.71
+06/11/2026,Wholesale,1000,Bank - Operating,Bank,Payment,PMT-W-1014,Tidewater Marine,Payment for INV-W-1014,9295.70,
+06/11/2026,Wholesale,1100,Accounts Receivable,Accounts Receivable,Payment,PMT-W-1014,Tidewater Marine,Payment for INV-W-1014,,9295.70

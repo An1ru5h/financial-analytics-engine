@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { aud, audSigned, Badge, Button, Card, monthName, Stat, StatusBadge, StepHeader } from './ui';
+import { aud, audSigned, Badge, Button, Card, monthName, Stat, StatusBadge, StepHeader, useNames } from './ui';
 
 const FIGURES = ['Revenue', 'COGS', 'Gross margin', 'Operating expenses', 'Net profit', 'Closing cash'];
 
 export function TieOutStep({ session, onOpenSource, onNext }) {
+  const n = useNames();
   const r = session.results;
   const tabs = r.multi_entity ? [...r.entities, 'Group'] : r.entities;
   const [entity, setEntity] = useState(tabs[0]);
@@ -80,7 +81,7 @@ export function TieOutStep({ session, onOpenSource, onNext }) {
                           {bad && <Badge tone="red">{audSigned(t.difference)}</Badge>}
                         </span>
                         {bad && t.explained_by && (
-                          <span className="block text-[11px] text-rose-900 mt-1 text-left leading-snug">Rule {t.explained_by.letter}: {t.explained_by.rule}</span>
+                          <span className="block text-[11px] text-rose-900 mt-1 text-left leading-snug">Rule {t.explained_by.letter}: {n(t.explained_by.rule)}</span>
                         )}
                       </button>
                     </td>
@@ -98,17 +99,50 @@ export function TieOutStep({ session, onOpenSource, onNext }) {
 
 const RULE_TONES = { A: 'amber', B: 'red', C: 'blue', D: 'red' };
 
-export function ExceptionsStep({ session, onOpenSource, onNext }) {
+// The settings in force when this flag was raised, as recorded with it; older
+// results without that snapshot fall back to the current settings.
+function flagSettings(f, rules) {
+  if (f.why?.settings) return f.why.settings;
+  const rule = rules.find((x) => x.id === f.rule_id);
+  return rule ? Object.entries(rule.params).map(([key, p]) => ({ key, label: p.label, value: p.value })) : [];
+}
+
+function WhyPanel({ f, settings, onEditRule }) {
+  const n = useNames();
+  const checks = f.why?.checks || [];
+  return (
+    <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-sm">
+      <p className="font-semibold text-slate-900">Why this was flagged</p>
+      {f.why?.rule?.description && <p className="text-xs text-slate-600 mt-0.5">Rule {f.letter}, {f.why.rule.name}: {f.why.rule.description}</p>}
+      {checks.length > 0 && (
+        <ol className="mt-2 space-y-1 list-decimal pl-5 text-slate-800">
+          {checks.map((c, i) => <li key={i} className="leading-snug">{n(c)}</li>)}
+        </ol>
+      )}
+      <p className="mt-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Settings used in this run</p>
+      <ul className="mt-1 flex flex-wrap gap-1.5">
+        {settings.map((p) => <li key={p.key}><Badge>{p.label}: {p.value}</Badge></li>)}
+      </ul>
+      {onEditRule && (
+        <Button variant="link" className="mt-2 !text-xs" onClick={() => onEditRule(f.rule_id)}>Edit this rule and re-run</Button>
+      )}
+    </div>
+  );
+}
+
+export function ExceptionsStep({ session, onOpenSource, onEditRule, onNext }) {
+  const n = useNames();
   const r = session.results;
   const flags = r.exceptions;
   const rules = session.rules.filter((x) => 'ABCD'.includes(x.letter));
+  const [openWhy, setOpenWhy] = useState({});
   const open = (f) => onOpenSource({
     kind: 'flag',
     title: f.title,
     value: f.amount,
     text: f.detail,
-    basis: [`Rule ${f.letter}: ${f.rule}`, ...Object.entries(session.rules.find((x) => x.id === f.rule_id).params)
-      .map(([, p]) => `${p.label}: ${p.value}`)],
+    basis: [`Rule ${f.letter}: ${f.rule}`, ...(f.why?.checks || []),
+      ...flagSettings(f, session.rules).map((p) => `${p.label}: ${p.value} (setting used in this run)`)],
     txn_ids: f.txn_ids, bank_ids: f.bank_ids, cited: f.txn_ids,
   });
   return (
@@ -133,15 +167,19 @@ export function ExceptionsStep({ session, onOpenSource, onNext }) {
         {flags.length === 0 && <Card className="p-5 text-sm text-slate-600">No exceptions with the current rule settings.</Card>}
         {flags.map((f) => (
           <Card key={f.id} className="p-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone={RULE_TONES[f.letter]}>Rule {f.letter}</Badge>
                   <span className="text-xs text-slate-500">{f.entity} · {monthName(f.month)}</span>
                   {f.severity === 'timing' && <Badge>Probably timing</Badge>}
                 </div>
-                <p className="text-sm font-semibold text-slate-900 mt-1.5">{f.title}</p>
-                <p className="text-sm text-slate-600 mt-1 leading-relaxed">{f.detail}</p>
+                <p className="text-sm font-semibold text-slate-900 mt-1.5">{n(f.title)}</p>
+                <p className="text-sm text-slate-600 mt-1 leading-relaxed">{n(f.detail)}</p>
+                <Button variant="link" className="mt-1 !text-xs" aria-expanded={Boolean(openWhy[f.id])}
+                  onClick={() => setOpenWhy((o) => ({ ...o, [f.id]: !o[f.id] }))}>
+                  {openWhy[f.id] ? 'Hide why' : 'Why this was flagged'}
+                </Button>
               </div>
               <div className="text-right shrink-0">
                 <p className="text-lg font-bold tabular-nums">{aud(f.amount)}</p>
@@ -150,6 +188,7 @@ export function ExceptionsStep({ session, onOpenSource, onNext }) {
                 </Button>
               </div>
             </div>
+            {openWhy[f.id] && <WhyPanel f={f} settings={flagSettings(f, session.rules)} onEditRule={onEditRule} />}
           </Card>
         ))}
       </div>
@@ -198,7 +237,7 @@ function AiToggle({ session, busy, onPreview, onToggle }) {
           {session.ai_enabled
             ? (isSample
               ? 'On. The sample company’s AI wording was prepared in advance from the scrubbed facts; nothing is sent during this session.'
-              : 'On. Scrubbed facts for each material variance are sent to the AI provider. Every amount and transaction it writes is checked against those facts.')
+              : 'On. Masked facts for each material variance are sent to the AI provider (tokens, never real names). Every amount and transaction it writes is checked against those facts, and real names are put back only on this computer.')
             : 'Off. Explanations are written by code from the same drivers, and nothing is sent beyond Sidwell’s server.'}
         </p>
       </div>
@@ -212,13 +251,22 @@ function AiToggle({ session, busy, onPreview, onToggle }) {
   );
 }
 
+function checkedLine(w) {
+  if (w.by !== 'ai') return w.basis || 'Written by code from the drivers below';
+  const c = w.checked;
+  const base = 'Worded by AI';
+  if (!c) return `${base}, every amount and transaction checked against the facts`;
+  return `${base} · checked against the ledger: ${c.amounts} ${c.amounts === 1 ? 'amount' : 'amounts'}, ${c.txn_ids} ${c.txn_ids === 1 ? 'transaction' : 'transactions'}`;
+}
+
 function VarianceCard({ v, onOpenSource, onSignOff, busy }) {
+  const n = useNames();
   const [note, setNote] = useState('');
   const so = v.signoff || { status: 'draft' };
   const drivers = v.drivers;
   const openDriver = (d) => onOpenSource({
     kind: 'driver', title: d.label, value: d.impact,
-    text: d.status === 'Confirmed' ? 'Confirmed: read straight off the data.' : 'Likely: inferred from your company context or the month’s pattern.',
+    text: d.reason || (d.status === 'Confirmed' ? 'Confirmed: read straight off the data.' : 'Likely: inferred from your company context or the month’s pattern.'),
     txn_ids: d.txn_ids, cited: d.txn_ids,
   });
   return (
@@ -226,7 +274,7 @@ function VarianceCard({ v, onOpenSource, onSignOff, busy }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs text-slate-500">{v.entity} · {monthName(v.month)} · {v.section}</p>
-          <p className="text-base font-bold text-slate-900">{v.account}</p>
+          <p className="text-base font-bold text-slate-900">{n(v.account)}</p>
         </div>
         <div>
           {so.status === 'signed_off' && <Badge tone="green">Signed off by {so.by}</Badge>}
@@ -243,9 +291,9 @@ function VarianceCard({ v, onOpenSource, onSignOff, busy }) {
       </div>
 
       <blockquote className="mt-4 text-sm text-slate-800 leading-relaxed border border-slate-200 rounded-xl p-3.5 bg-slate-50">
-        {v.wording.text}
+        {n(v.wording.text)}
         <footer className="text-[11px] text-slate-500 mt-2">
-          {v.wording.by === 'ai' ? 'Worded by AI, every amount and transaction checked against the facts' : 'Written by code from the drivers below'}
+          {checkedLine(v.wording)}
           {v.wording.note ? ` · ${v.wording.note}` : ''}
         </footer>
       </blockquote>
@@ -257,7 +305,10 @@ function VarianceCard({ v, onOpenSource, onSignOff, busy }) {
         <tbody className="divide-y divide-slate-100">
           {drivers.map((d, i) => (
             <tr key={i} className="align-top">
-              <td className="py-2 pr-3"><div className="flex items-start gap-2"><StatusBadge status={d.status} /><span className="text-slate-800">{d.label}</span></div></td>
+              <td className="py-2 pr-3">
+                <div className="flex items-start gap-2"><StatusBadge status={d.status} /><span className="text-slate-800">{n(d.label)}</span></div>
+                {d.reason && <p className="text-[11px] text-slate-500 mt-0.5 ml-1 leading-snug">{n(d.reason)}</p>}
+              </td>
               <td className="py-2 text-right tabular-nums whitespace-nowrap">{audSigned(d.impact)}</td>
               <td className="py-2 pl-3 text-right whitespace-nowrap">
                 <Button variant="link" onClick={() => openDriver(d)}>{d.txn_ids.length} txns</Button>

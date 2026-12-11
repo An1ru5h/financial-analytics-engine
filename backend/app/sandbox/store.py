@@ -27,7 +27,7 @@ class SessionExpired(KeyError):
 @dataclass
 class SandboxSession:
     id: str
-    source: str  # "sample" | "upload"
+    source: str  # "sample" | "upload" | "connection"
     quarter: str
     owner_uid: Optional[str]
     created_at: float = field(default_factory=time.time)
@@ -38,6 +38,7 @@ class SandboxSession:
     data: Dict[str, Any] = field(default_factory=dict)        # scrubbed working data
     bytes_total: int = 0
     scrub_report: Optional[dict] = None
+    masked_in: Optional[str] = None  # "browser" (uploads), "server" (sample and pulled ledgers)
     context: Dict[str, str] = field(default_factory=dict)
     context_saved: bool = False
     params: Dict[str, Dict[str, float]] = field(default_factory=dict)

@@ -12,6 +12,7 @@ from app.core.auth import get_optional_current_user
 from app.core.config import settings
 from app.main import app
 from app.sandbox import audit, pipeline, sample, store
+from tests.premask import premask_all
 
 
 @pytest.fixture(autouse=True)
@@ -49,10 +50,16 @@ def _sample_session(ai=False):
     return s
 
 
-def _upload_session(files=None):
+def _add_masked(s, kind, name, content, fields, append=False):
+    return pipeline.add_file(s, kind, name, content, premasked=True, mask_counts=fields["mask_counts"],
+                             original_sha256=fields["original_sha256"], append=append)
+
+
+def _upload_session(files=None, sensitive=()):
+    """An upload session fed files masked the way the browser masks them."""
     s = store.create("upload", sample.QUARTER, "uid-1")
-    for kind, (name, content) in (files or sample.build_files()).items():
-        pipeline.add_file(s, kind, name, content)
+    for kind, (name, content, fields) in premask_all(files or sample.build_files(), list(sensitive)).items():
+        _add_masked(s, kind, name, content, fields)
     return s
 
 
@@ -132,15 +139,17 @@ def test_scrubbed_data_holds_no_original_names_or_personal_data():
 
 
 def test_marked_sensitive_column_is_masked():
-    s = _upload_session()
-    pipeline.apply_scrub(s, ["Memo"])
+    s = _upload_session(sensitive=["Memo"])
     assert all(l["memo"] in ("", "[masked]") for l in s.data["gl"]["lines"])
 
 
 def test_nothing_runs_before_scrubbing():
-    s = _upload_session()
+    s = store.create("sample", sample.QUARTER, None)
+    pipeline.load_sample(s)
     with pytest.raises(pipeline.StepError):
         pipeline.run(s)
+    with pytest.raises(pipeline.StepError):
+        pipeline.run(store.create("upload", sample.QUARTER, "uid-1"))
 
 
 def test_ai_payload_holds_no_unscrubbed_names():
@@ -257,20 +266,21 @@ def test_upload_without_entity_column_is_one_entity():
 def test_oversized_file_is_refused():
     s = store.create("upload", sample.QUARTER, "uid-1")
     with pytest.raises(pipeline.StepError, match="MB"):
-        pipeline.add_file(s, "gl", "big.csv", b"x" * (store.MAX_FILE_BYTES + 1))
+        pipeline.add_file(s, "gl", "big.csv", b"x" * (store.MAX_FILE_BYTES + 1), premasked=True)
 
 
 def test_session_total_is_capped(monkeypatch):
     monkeypatch.setattr(pipeline, "MAX_SESSION_BYTES", 150_000)
     s = store.create("upload", sample.QUARTER, "uid-1")
-    files = sample.build_files()
-    pipeline.add_file(s, "gl", *files["gl"])
+    masked = premask_all(sample.build_files())
+    _add_masked(s, "gl", *masked["gl"])
     with pytest.raises(pipeline.StepError, match="in total"):
-        pipeline.add_file(s, "bank", *files["bank"])
+        _add_masked(s, "bank", *masked["bank"])
 
 
-def test_ledger_is_locked_after_scrubbing():
-    s = _upload_session()
+def test_sample_ledger_is_locked_after_scrubbing():
+    s = store.create("sample", sample.QUARTER, None)
+    pipeline.load_sample(s)
     pipeline.apply_scrub(s, [])
     with pytest.raises(pipeline.StepError, match="locked"):
         pipeline.add_file(s, "gl", *sample.build_files()["gl"])

@@ -50,6 +50,56 @@ def _month_labels(months: List[str]) -> List[str]:
     return [date(int(m[:4]), int(m[5:]), 1).strftime("%b %Y") for m in months]
 
 
+# --- which column is which ------------------------------------------------------------------
+# One table for the server's readers and the browser's masking (served by
+# GET /api/sandbox/masking-rules), so the two can't disagree about which
+# column holds the counterparty or the memo. Patterns are in order of
+# preference and are matched against the lower-cased heading.
+
+def _c(*patterns: str, exclude: Tuple[str, ...] = ()) -> dict:
+    return {"patterns": list(patterns), "exclude": list(exclude)}
+
+
+COLUMN_HINTS: Dict[str, dict] = {
+    "gl": {
+        "keywords": ["date", "account", "debit", "credit", "amount", "memo"],
+        "columns": {
+            "date": _c(r"^(txn |transaction |posting )?date$", r"date"),
+            "entity": _c(r"^entity$", r"subsidiary", r"company", r"business unit", r"^entity"),
+            "code": _c(r"account (code|number|no)", r"^(gl )?code$", r"^acct ?(no|#)"),
+            "account": _c(r"^account( name)?$", r"account name", r"^account$", r"gl account",
+                          exclude=(r"code|number|type",)),
+            "type": _c(r"account type", r"^type$", exclude=(r"txn|transaction",)),
+            "txn_type": _c(r"txn type", r"transaction type", r"^type$", exclude=(r"account",)),
+            "doc": _c(r"doc(ument)? (number|no|#)", r"^num(ber)?$", r"reference", r"^ref"),
+            "counterparty": _c(r"counterparty", r"^name$", r"customer|supplier|vendor|payee", r"contact"),
+            "memo": _c(r"memo", r"description", r"narration", r"details"),
+            "debit": _c(r"^debit", r"\bdr\b"),
+            "credit": _c(r"^credit", r"\bcr\b"),
+            "amount": _c(r"^amount$", r"amount", r"^value$"),
+        },
+    },
+    "bank": {
+        "keywords": ["date", "description", "debit", "credit", "amount", "balance"],
+        "columns": {
+            "date": _c(r"^(transaction |posting )?date$", r"date", exclude=(r"value date",)),
+            "entity": _c(r"^entity$", r"subsidiary", r"company"),
+            "account": _c(r"^account$", r"account (name|number)"),
+            "description": _c(r"description", r"narrative", r"details", r"memo", r"reference"),
+            "debit": _c(r"^debit", r"withdrawal", r"money out", r"paid out"),
+            "credit": _c(r"^credit", r"deposit", r"money in", r"paid in"),
+            "amount": _c(r"^amount$", r"amount", exclude=(r"balance",)),
+            "balance": _c(r"running balance", r"^balance$", r"balance"),
+        },
+    },
+}
+
+
+def _columns(headers: List[str], kind: str) -> Dict[str, Optional[str]]:
+    return {name: _guess(headers, tuple(c["patterns"]), exclude=tuple(c["exclude"]))
+            for name, c in COLUMN_HINTS[kind]["columns"].items()}
+
+
 def _table(content: bytes, filename: str, keywords: Tuple[str, ...]):
     grid = read_grid(content, filename)
     h = find_header(grid, keywords)
@@ -101,27 +151,13 @@ def normalise_type(raw: str, code: str = "", name: str = "") -> str:
 
 # --- general ledger -----------------------------------------------------------------------
 
-GL_KEYWORDS = ("date", "account", "debit", "credit", "amount", "memo")
+GL_KEYWORDS = tuple(COLUMN_HINTS["gl"]["keywords"])
 
 
 def read_gl(content: bytes, filename: str, quarter: str) -> Tuple[dict, List[dict], dict]:
     start, end, months = quarter_bounds(quarter)
     headers, rows = _table(content, filename, GL_KEYWORDS)
-    col = {
-        "date": _guess(headers, (r"^(txn |transaction |posting )?date$", r"date")),
-        "entity": _guess(headers, (r"^entity$", r"subsidiary", r"company", r"business unit", r"^entity")),
-        "code": _guess(headers, (r"account (code|number|no)", r"^(gl )?code$", r"^acct ?(no|#)")),
-        "account": _guess(headers, (r"^account( name)?$", r"account name", r"^account$", r"gl account"),
-                          exclude=(r"code|number|type",)),
-        "type": _guess(headers, (r"account type", r"^type$"), exclude=(r"txn|transaction",)),
-        "txn_type": _guess(headers, (r"txn type", r"transaction type", r"^type$"), exclude=(r"account",)),
-        "doc": _guess(headers, (r"doc(ument)? (number|no|#)", r"^num(ber)?$", r"reference", r"^ref")),
-        "counterparty": _guess(headers, (r"counterparty", r"^name$", r"customer|supplier|vendor|payee", r"contact")),
-        "memo": _guess(headers, (r"memo", r"description", r"narration", r"details")),
-        "debit": _guess(headers, (r"^debit", r"\bdr\b")),
-        "credit": _guess(headers, (r"^credit", r"\bcr\b")),
-        "amount": _guess(headers, (r"^amount$", r"amount", r"^value$")),
-    }
+    col = _columns(headers, "gl")
     issues: List[dict] = []
     if not col["date"] or not (col["account"] or col["code"]):
         raise _missing("The general ledger needs a Date column and an Account (or Account Code) column.", headers)
@@ -187,22 +223,13 @@ def read_gl(content: bytes, filename: str, quarter: str) -> Tuple[dict, List[dic
 
 # --- bank statement -------------------------------------------------------------------------
 
-BANK_KEYWORDS = ("date", "description", "debit", "credit", "amount", "balance")
+BANK_KEYWORDS = tuple(COLUMN_HINTS["bank"]["keywords"])
 
 
 def read_bank(content: bytes, filename: str, quarter: str) -> Tuple[dict, List[dict], dict]:
     start, end, _ = quarter_bounds(quarter)
     headers, rows = _table(content, filename, BANK_KEYWORDS)
-    col = {
-        "date": _guess(headers, (r"^(transaction |posting )?date$", r"date"), exclude=(r"value date",)),
-        "entity": _guess(headers, (r"^entity$", r"subsidiary", r"company")),
-        "account": _guess(headers, (r"^account$", r"account (name|number)"),),
-        "description": _guess(headers, (r"description", r"narrative", r"details", r"memo", r"reference")),
-        "debit": _guess(headers, (r"^debit", r"withdrawal", r"money out", r"paid out")),
-        "credit": _guess(headers, (r"^credit", r"deposit", r"money in", r"paid in")),
-        "amount": _guess(headers, (r"^amount$", r"amount"), exclude=(r"balance",)),
-        "balance": _guess(headers, (r"running balance", r"^balance$", r"balance")),
-    }
+    col = _columns(headers, "bank")
     if not col["date"] or not ((col["debit"] and col["credit"]) or col["amount"]):
         raise _missing("The bank statement needs a Date column and either Debit and Credit columns or one Amount column.", headers)
     issues: List[dict] = []

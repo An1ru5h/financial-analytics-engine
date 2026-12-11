@@ -67,17 +67,22 @@ function FormatGuide({ kind, quarter }) {
   );
 }
 
-function FileCard({ spec, file, quarter, error, canUpload, onUpload, busy }) {
+const MULTI = ['gl', 'bank'];
+
+function FileCard({ spec, file, pending = [], quarter, error, canUpload, onPick, onRemovePending, busy }) {
   const [drag, setDrag] = useState(false);
   const [showFormat, setShowFormat] = useState(false);
   useEffect(() => { if (error) setShowFormat(true); }, [error]);
-  const pick = (f) => f && onUpload(spec.kind, f);
+  const multi = MULTI.includes(spec.kind);
+  const hasAny = Boolean(file) || pending.length > 0;
+  const pick = (f, add) => f && onPick(spec.kind, f, add);
+  const pulled = file?.masked_in === 'server';
   return (
     <div
       onDragOver={(e) => { if (canUpload) { e.preventDefault(); setDrag(true); } }}
       onDragLeave={() => setDrag(false)}
-      onDrop={(e) => { e.preventDefault(); setDrag(false); if (canUpload) pick(e.dataTransfer.files[0]); }}
-      className={`rounded-xl border-2 border-dashed p-4 transition-colors ${drag ? 'border-blue-400 bg-blue-50' : file ? 'border-emerald-300 bg-emerald-50/40' : 'border-slate-200 bg-white'}`}
+      onDrop={(e) => { e.preventDefault(); setDrag(false); if (canUpload) pick(e.dataTransfer.files[0], multi && hasAny); }}
+      className={`rounded-xl border-2 border-dashed p-4 transition-colors ${drag ? 'border-blue-400 bg-blue-50' : file ? 'border-emerald-300 bg-emerald-50/40' : pending.length ? 'border-blue-200 bg-blue-50/30' : 'border-slate-200 bg-white'}`}
     >
       <div className="flex items-start justify-between gap-2">
         <div>
@@ -88,53 +93,120 @@ function FileCard({ spec, file, quarter, error, canUpload, onUpload, busy }) {
       </div>
       {file ? (
         <div className="mt-3 text-xs text-slate-700 space-y-1">
-          <p className="font-medium text-slate-900 break-all">{file.filename}</p>
-          <p>{file.rows.toLocaleString()} rows read · SHA-256 {file.sha256.slice(0, 12)}…</p>
-          {file.issues.map((i, n) => (
+          {(file.parts || [file]).map((p, i) => (
+            <div key={i}>
+              <p className="font-medium text-slate-900 break-all">{p.filename || `Pulled from ${p.source}`}</p>
+              <p>
+                {Number(p.rows || 0).toLocaleString()} rows
+                {p.sha256 ? ` · SHA-256 ${p.sha256.slice(0, 12)}…` : ''}
+                {p.masked_in === 'browser' && ' · masked on your computer'}
+                {p.masked_in === 'server' && ' · masked on Sidwell’s server as it was pulled'}
+              </p>
+            </div>
+          ))}
+          {(file.issues || []).map((i, n) => (
             <p key={n} className={i.level === 'warning' ? 'text-amber-800' : 'text-slate-500'}>{i.message}</p>
           ))}
         </div>
       ) : null}
+      {pending.length > 0 && (
+        <ul className="mt-3 text-xs space-y-1">
+          {pending.map((p, i) => (
+            <li key={i} className="flex items-center justify-between gap-2">
+              <span className="break-all"><span className="font-medium text-slate-900">{p.file.name}</span>
+                <span className="text-slate-500"> · on this computer, not uploaded{p.add ? ' · will be added' : file ? ' · will replace the uploaded file' : ''}</span></span>
+              <button type="button" className="text-slate-500 hover:text-slate-900 font-semibold" onClick={() => onRemovePending(spec.kind, i)}>Remove</button>
+            </li>
+          ))}
+        </ul>
+      )}
       {error && (
         <div role="alert" className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900 leading-snug">
-          <p className="font-semibold">{error.filename ? `${error.filename} couldn't be read` : 'That file couldn\'t be read'}</p>
+          <p className="font-semibold">{error.filename ? `${error.filename} wasn’t uploaded` : 'That file wasn’t uploaded'}</p>
           <p className="mt-0.5">{error.message}</p>
         </div>
       )}
       {canUpload && (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <label className="inline-flex items-center gap-2 text-sm font-semibold text-blue-700 cursor-pointer">
-            <input type="file" accept=".csv,.xlsx,.xls,.txt" className="sr-only" disabled={busy}
-              onChange={(e) => { pick(e.target.files[0]); e.target.value = ''; }} />
-            {file ? 'Replace file' : 'Choose a CSV or Excel file'}
-            <span className="font-normal text-slate-500">or drop it here</span>
-          </label>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <label className="inline-flex items-center gap-2 text-sm font-semibold text-blue-700 cursor-pointer">
+              <input type="file" accept=".csv,.xlsx,.xls,.txt" className="sr-only" disabled={busy}
+                onChange={(e) => { pick(e.target.files[0], false); e.target.value = ''; }} />
+              {hasAny ? 'Replace file' : 'Choose a CSV or Excel file'}
+              {!hasAny && <span className="font-normal text-slate-500">or drop it here</span>}
+            </label>
+            {multi && hasAny && (
+              <label className="inline-flex items-center gap-2 text-sm font-semibold text-blue-700 cursor-pointer">
+                <input type="file" accept=".csv,.xlsx,.xls,.txt" className="sr-only" disabled={busy}
+                  onChange={(e) => { pick(e.target.files[0], true); e.target.value = ''; }} />
+                Add another {spec.kind === 'gl' ? 'ledger' : 'bank'} file
+              </label>
+            )}
+          </div>
           <button type="button" onClick={() => setShowFormat((v) => !v)} aria-expanded={showFormat}
             className="text-xs font-semibold text-slate-600 hover:text-slate-900">
             {showFormat ? 'Hide file format' : 'What this file needs'}
           </button>
         </div>
       )}
+      {pulled && <p className="mt-2 text-xs text-slate-500">This review’s ledger comes from the connected system.</p>}
       {canUpload && showFormat && <FormatGuide kind={spec.kind} quarter={quarter} />}
     </div>
   );
 }
 
-export function UploadStep({ session, busy, canUseOwnFiles, fileErrors = {}, onStartSample, onStartUpload, onUpload, onNext, onRequestSignIn }) {
+function LedgerPull({ busy, ledgers, onStart, onOpenConnectors }) {
+  const [quarter, setQuarter] = useState('2026-Q4');
+  const [ds, setDs] = useState('');
+  useEffect(() => { if (ledgers?.length && !ds) setDs(String(ledgers[0].id)); }, [ledgers, ds]);
+  if (ledgers == null) return <p className="text-sm text-slate-500 mt-4">Checking for connected ledgers…</p>;
+  if (!ledgers.length) {
+    return (
+      <p className="text-sm text-slate-600 mt-3 leading-relaxed">
+        No ledger is connected yet. Connect QuickBooks or NetSuite in{' '}
+        {onOpenConnectors
+          ? <button type="button" onClick={onOpenConnectors} className="font-semibold text-blue-700 hover:underline">Data sources</button>
+          : 'Data sources'}, then come back.
+      </p>
+    );
+  }
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-2">
+      <select value={ds} onChange={(e) => setDs(e.target.value)} aria-label="Connected ledger"
+        className="border border-slate-300 rounded-lg px-2.5 py-2 text-sm max-w-[220px]">
+        {ledgers.map((l) => <option key={l.id} value={l.id}>{l.kind_name} · {l.name}</option>)}
+      </select>
+      <select value={quarter} onChange={(e) => setQuarter(e.target.value)} aria-label="Quarter to pull"
+        className="border border-slate-300 rounded-lg px-2.5 py-2 text-sm">
+        {QUARTERS.map((q) => <option key={q} value={q}>{q.replace('-', ' ')}</option>)}
+      </select>
+      <Button variant="secondary" onClick={() => onStart(Number(ds), quarter)} disabled={busy || !ds}>Pull this quarter</Button>
+    </div>
+  );
+}
+
+export function UploadStep({
+  session, busy, canUseOwnFiles, fileErrors = {}, pending = {}, ledgers, onStartSample, onStartUpload, onStartLedger,
+  onPick, onRemovePending, onMask, onNext, onRequestSignIn, onOpenConnectors,
+}) {
   const [quarter, setQuarter] = useState('2026-Q4');
   const files = session?.files || {};
-  const isUpload = session?.source === 'upload';
-  const ready = files.gl && files.reported;
+  const own = session && session.source !== 'sample';
+  const isConnection = session?.source === 'connection';
+  const ready = files.gl && files.reported && session?.scrubbed;
+  const waiting = Object.values(pending).some((l) => l.length);
+  const has = (k) => Boolean(files[k]) || (pending[k] || []).length > 0;
+  const canMask = waiting && has('gl') && has('reported');
 
   return (
     <div>
       <StepHeader number={1} title="Bring one quarter of data into a sandbox">
-        Export a past quarter from your ledger, or load the sample company. Files are read in memory for this session only
-        and are deleted when you end it.
+        Export a past quarter from your ledger, pull it from a connected ledger, or load the sample company.
+        {' '}Names in your files are replaced on your computer before upload; Sidwell’s server never receives them.
       </StepHeader>
 
       {!session && (
-        <div className="grid md:grid-cols-2 gap-4">
+        <div className="grid md:grid-cols-3 gap-4">
           <Card className="p-5">
             <p className="text-sm font-bold text-slate-900">Sample company</p>
             <p className="text-sm text-slate-600 mt-1 leading-relaxed">
@@ -146,7 +218,8 @@ export function UploadStep({ session, busy, canUseOwnFiles, fileErrors = {}, onS
           <Card className="p-5">
             <p className="text-sm font-bold text-slate-900">Your own exports</p>
             <p className="text-sm text-slate-600 mt-1 leading-relaxed">
-              General ledger, bank statement, budget and the figures you reported, as CSV or Excel.
+              General ledger, bank statement, budget and the figures you reported, as CSV or Excel. Several ledger or
+              bank files are fine, one per system or entity. Names are masked on your computer before upload.
             </p>
             {canUseOwnFiles ? (
               <div className="mt-4 flex items-center gap-2">
@@ -160,33 +233,54 @@ export function UploadStep({ session, busy, canUseOwnFiles, fileErrors = {}, onS
               <Button variant="secondary" className="mt-4" onClick={onRequestSignIn}>Sign in to use your own files</Button>
             )}
           </Card>
+          <Card className="p-5">
+            <p className="text-sm font-bold text-slate-900">Pull from a connected ledger</p>
+            <p className="text-sm text-slate-600 mt-1 leading-relaxed">
+              Sidwell’s server reads the quarter’s postings from QuickBooks or NetSuite and masks the names there
+              immediately, before anything is stored. Bank, budget and reported figures are still masked on your computer.
+            </p>
+            {canUseOwnFiles
+              ? <LedgerPull busy={busy} ledgers={ledgers} onStart={onStartLedger} onOpenConnectors={onOpenConnectors} />
+              : <Button variant="secondary" className="mt-4" onClick={onRequestSignIn}>Sign in to pull a ledger</Button>}
+          </Card>
         </div>
       )}
 
       {session && (
         <>
           <div className="flex items-center gap-2 mb-3 text-sm text-slate-600">
-            <Badge tone={isUpload ? 'blue' : 'dark'}>{isUpload ? 'Your files' : 'Sample company'}</Badge>
+            <Badge tone={own ? 'blue' : 'dark'}>{isConnection ? 'Connected ledger' : own ? 'Your files' : 'Sample company'}</Badge>
             <span>Quarter {session.quarter.replace('-', ' ')}</span>
           </div>
           <div className="grid md:grid-cols-2 gap-3">
             {FILES.map((spec) => (
-              <FileCard key={spec.kind} spec={spec} file={files[spec.kind]} busy={busy}
+              <FileCard key={spec.kind} spec={spec} file={files[spec.kind]} pending={pending[spec.kind]} busy={busy}
                 quarter={session.quarter} error={fileErrors[spec.kind]}
-                canUpload={isUpload && !(session.scrubbed && (spec.kind === 'gl' || spec.kind === 'bank'))}
-                onUpload={onUpload} />
+                canUpload={own && !(isConnection && spec.kind === 'gl')}
+                onPick={onPick} onRemovePending={onRemovePending} />
             ))}
           </div>
-          <div className="mt-5 flex items-center gap-3">
-            <Button onClick={onNext} disabled={!ready || busy}>Continue to scrubbing</Button>
-            {!ready && <span className="text-sm text-slate-500">Add the general ledger and the reported figures to continue.</span>}
+          <div className="mt-5 flex flex-wrap items-center gap-3">
+            {own && waiting ? (
+              <>
+                <Button onClick={onMask} disabled={!canMask || busy}>Mask on this computer</Button>
+                <span className="text-sm text-slate-500">
+                  {canMask ? 'Nothing is uploaded until you’ve checked the masked files in the next step.'
+                    : 'Add the general ledger and the reported figures to continue.'}
+                </span>
+              </>
+            ) : (
+              <>
+                <Button onClick={onNext} disabled={!(own ? ready : files.gl && files.reported) || busy}>
+                  {own ? 'Continue' : 'Continue to scrubbing'}
+                </Button>
+                {!files.gl && <span className="text-sm text-slate-500">Add the general ledger and the reported figures to continue.</span>}
+                {files.gl && !files.reported && <span className="text-sm text-slate-500">Add the reported figures to continue.</span>}
+              </>
+            )}
           </div>
         </>
       )}
-
-      <p className="mt-6 text-xs text-slate-500">
-        Connectors: coming soon. NetSuite first, so the quarter can be pulled directly instead of exported.
-      </p>
     </div>
   );
 }
@@ -227,7 +321,173 @@ function PreviewTable({ rows }) {
   );
 }
 
-export function ScrubStep({ session, busy, onApply, onNext, onError }) {
+function CountBadges({ counts }) {
+  const entries = Object.entries(counts || {}).filter(([k, v]) => v && k !== 'sensitive_columns');
+  if (!entries.length) return <span className="text-sm text-slate-500">Nothing needed masking</span>;
+  return entries.map(([k, v]) => <Badge key={k} tone="blue">{Number(v).toLocaleString()} {k}</Badge>);
+}
+
+const KIND_LABEL = Object.fromEntries(FILES.map((f) => [f.kind, f.label]));
+
+function LocalFile({ r, sensitive, busy, onToggle }) {
+  const [open, setOpen] = useState(r.kind === 'gl');
+  const shown = r.preview || [];
+  const cols = [...new Set(shown.flatMap((p) => Object.keys(p.before)))];
+  return (
+    <Card className="p-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <p className="text-sm font-semibold text-slate-900">{KIND_LABEL[r.kind]} · <span className="font-normal break-all">{r.filename}</span></p>
+          <p className="text-xs text-slate-500 mt-0.5">
+            {r.rows.toLocaleString()} rows · {r.changedRows ? `${r.changedRows.toLocaleString()} rows changed` : 'no rows changed'}
+            {' '}· original SHA-256 {r.originalSha256.slice(0, 12)}… · masked {r.maskedSha256.slice(0, 12)}…
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-1.5"><CountBadges counts={r.counts} /></div>
+      </div>
+      {r.textColumns.length > 0 && (
+        <div className="mt-3">
+          <p className="text-xs font-semibold text-slate-700">Mark a column as sensitive (its values become [masked])</p>
+          <div className="flex flex-wrap gap-3 mt-1.5">
+            {r.textColumns.map((c) => (
+              <label key={c} className="inline-flex items-center gap-2 text-sm text-slate-700">
+                <input type="checkbox" disabled={busy} checked={sensitive.includes(c)} onChange={() => onToggle(r.key, c)} />
+                {c}
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+      {shown.length > 0 && (
+        <div className="mt-3">
+          <button type="button" className="text-xs font-semibold text-slate-600 hover:text-slate-900" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+            {open ? 'Hide' : 'Show'} before and after (first {shown.length} changed rows)
+          </button>
+          {open && (
+            <div className="mt-2 overflow-x-auto border border-slate-200 rounded-xl">
+              <table className="min-w-full text-xs">
+                <thead className="bg-slate-50 text-slate-500 text-left">
+                  <tr>
+                    <th className="px-3 py-2 font-semibold">Row</th>
+                    {cols.map((c) => <th key={c} className="px-3 py-2 font-semibold">{c}</th>)}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 align-top">
+                  {shown.map((p, i) => (
+                    <tr key={i}>
+                      <td className="px-3 py-2 text-slate-500 whitespace-nowrap">{p.entity}{p.entity && <br />}{p.date}</td>
+                      {cols.map((c) => (
+                        <td key={c} className="px-3 py-2">
+                          {c in p.before ? (
+                            <>
+                              <p className="text-rose-900 line-through decoration-rose-300">{p.before[c]}</p>
+                              <p className="text-emerald-900 font-medium">{p.after[c]}</p>
+                            </>
+                          ) : null}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/** Step 2 for the user's own files: the review happens here, in the browser. */
+function LocalScrub({ session, masked, busy, hasMapping, onRemask, onUpload, onBack, onNext }) {
+  const [sensitive, setSensitive] = useState(masked?.sensitive || {});
+  useEffect(() => { setSensitive(masked?.sensitive || {}); }, [masked]);
+  const toggle = (key, col) => {
+    const cur = sensitive[key] || [];
+    const next = { ...sensitive, [key]: cur.includes(col) ? cur.filter((c) => c !== col) : [...cur, col] };
+    setSensitive(next);
+    onRemask(next);
+  };
+  const report = session.scrub_report;
+  const mapping = masked?.mapping || {};
+  const roles = Object.values(mapping).reduce((m, t) => { const r = t.split(' ')[0]; m[r] = (m[r] || 0) + 1; return m; }, {});
+
+  return (
+    <div>
+      <StepHeader number={2} title="Check the masking before anything is uploaded">
+        Names in your files were replaced on this computer with stable tokens (Customer 001, Supplier 001), so duplicates
+        and matches still work. Emails, phone numbers, ABN/TFN, bank and card numbers were masked too. The list of real
+        names stays in this browser tab; Sidwell’s server only ever receives the masked files.
+      </StepHeader>
+
+      {masked ? (
+        <>
+          <Card className="p-4 mb-4">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Names replaced</p>
+            <p className="text-sm text-slate-800 mt-1">
+              {roles.Customer || 0} customers, {roles.Supplier || 0} suppliers{roles.Party ? `, ${roles.Party} other` : ''}
+              {' '}· the name list is kept only in this tab’s memory and is gone when you reload or close it
+            </p>
+          </Card>
+          {masked.errors.length > 0 && (
+            <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900">
+              <p className="font-semibold">Nothing will be uploaded until these are fixed:</p>
+              <ul className="list-disc pl-5 mt-1">
+                {masked.errors.map((e) => <li key={e.key}><span className="font-medium">{e.filename}</span>: {e.message}</li>)}
+              </ul>
+            </div>
+          )}
+          <div className="space-y-3">
+            {masked.results.map((r) => <LocalFile key={r.key} r={r} sensitive={sensitive[r.key] || []} busy={busy} onToggle={toggle} />)}
+          </div>
+          <div className="mt-5 flex flex-wrap items-center gap-3">
+            <Button onClick={onUpload} disabled={busy || masked.errors.length > 0 || !masked.results.length}>Upload masked files</Button>
+            <Button variant="secondary" onClick={onBack} disabled={busy}>Back to files</Button>
+          </div>
+        </>
+      ) : session.scrubbed ? (
+        <>
+          <div className="grid md:grid-cols-3 gap-3 mb-5">
+            <Card className="p-4">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Where names were masked</p>
+              <p className="text-sm text-slate-800 mt-1">
+                {session.masked_in === 'server' ? 'Ledger: on Sidwell’s server, as it was pulled. Other files: on your computer.' : 'On your computer, before upload'}
+              </p>
+            </Card>
+            <Card className="p-4 md:col-span-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Masked</p>
+              <div className="flex flex-wrap gap-1.5 mt-1.5"><CountBadges counts={report?.counts} /></div>
+            </Card>
+          </div>
+          {!hasMapping && (
+            <p className="text-sm text-slate-600 mb-4">
+              Real names exist only in the browser tab that masked the files. This tab doesn’t have them, so you’ll see tokens.
+            </p>
+          )}
+          <div className="flex items-center gap-3">
+            <Badge tone="green">Masked · Sidwell’s server holds only the masked data</Badge>
+            <Button onClick={onNext} disabled={!session.files.reported}>Continue</Button>
+            {!session.files.reported && <span className="text-sm text-slate-500">Add the reported figures in step 1 first.</span>}
+          </div>
+        </>
+      ) : (
+        <div className="text-sm text-slate-600">
+          Nothing has been masked yet. <Button variant="link" onClick={onBack}>Go back to choose your files</Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ScrubStep({ session, masked, busy, hasMapping, onApply, onNext, onError, onRemask, onUploadMasked, onBack }) {
+  if (session.source !== 'sample') {
+    return <LocalScrub session={session} masked={masked} busy={busy} hasMapping={hasMapping} onRemask={onRemask}
+      onUpload={onUploadMasked} onBack={onBack} onNext={onNext} />;
+  }
+  return <SampleScrub session={session} busy={busy} onApply={onApply} onNext={onNext} onError={onError} />;
+}
+
+function SampleScrub({ session, busy, onApply, onNext, onError }) {
   const [sensitive, setSensitive] = useState([]);
   const [report, setReport] = useState(session.scrub_report);
   const done = session.scrubbed;

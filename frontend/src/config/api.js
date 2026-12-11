@@ -118,6 +118,9 @@ export const API_ENDPOINTS = {
   sandboxSignoff: (id) => `${API_BASE_URL}/api/sandbox/sessions/${id}/signoff`,
   sandboxTransactions: (id) => `${API_BASE_URL}/api/sandbox/sessions/${id}/transactions`,
   sandboxExport: (id) => `${API_BASE_URL}/api/sandbox/sessions/${id}/export`,
+  sandboxMaskingRules: `${API_BASE_URL}/api/sandbox/masking-rules`,
+  sandboxLedgers: `${API_BASE_URL}/api/sandbox/ledgers`,
+  sandboxFromLedger: `${API_BASE_URL}/api/sandbox/sessions/from-ledger`,
 
   // Document library (Harvey-like RAG)
   documents: `${API_BASE_URL}/api/documents`,

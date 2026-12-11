@@ -89,13 +89,31 @@ def transactions(gl_lines: List[dict]) -> Dict[str, dict]:
     return out
 
 
+def _money(x: float) -> str:
+    return f"A${abs(x):,.2f}"
+
+
+def _ref(t: dict) -> str:
+    return t.get("doc") or t["txn_id"]
+
+
 def _flag(rule_id: str, entity: str, month: str, title: str, detail: str, amount: float,
-          txn_ids: List[str], severity: str = "issue", **extra) -> dict:
-    return {"id": f"{RULES[rule_id]['letter']}-{entity}-{'-'.join(txn_ids) if txn_ids else extra.get('bank_ids', [''])[0]}",
-            "rule_id": rule_id, "rule": RULES[rule_id]["name"], "letter": RULES[rule_id]["letter"],
+          txn_ids: List[str], severity: str = "issue", checks: List[str] = (), settings: dict = None,
+          **extra) -> dict:
+    """One finding. `why` says which rule fired, with the settings in force for
+    this run (a snapshot, not the current ones), and each check that led to it,
+    with the values involved, so a reviewer can follow the reasoning and change
+    the rule if it's wrong."""
+    r = RULES[rule_id]
+    return {"id": f"{r['letter']}-{entity}-{'-'.join(txn_ids) if txn_ids else extra.get('bank_ids', [''])[0]}",
+            "rule_id": rule_id, "rule": r["name"], "letter": r["letter"],
             "entity": entity, "month": month, "title": title, "detail": detail, "amount": r2(amount),
             "txn_ids": txn_ids, "severity": severity, "bank_ids": extra.get("bank_ids", []),
-            "account_key": extra.get("account_key")}
+            "account_key": extra.get("account_key"),
+            "why": {"rule": {"id": rule_id, "letter": r["letter"], "name": r["name"], "description": r["description"]},
+                    "settings": [{"key": k, "label": p["label"], "value": (settings or {}).get(k, p["value"])}
+                                 for k, p in r["params"].items()],
+                    "checks": list(checks)}}
 
 
 def receipt_without_bill(txns: Dict[str, dict], params: dict, quarter_end: date) -> List[dict]:
@@ -118,13 +136,34 @@ def receipt_without_bill(txns: Dict[str, dict], params: dict, quarter_end: date)
         if best:
             used.add(best[0]["txn_id"])
             continue
+        lo, hi = r["amount"] * (1 - tol), r["amount"] * (1 + tol)
+        due = rd + timedelta(days=n)
+        checks = [
+            f"Goods receipt {_ref(r)} on {r['date']} for {_money(r['amount'])} from {r['counterparty'] or 'an unnamed supplier'}.",
+            f"Looked for a bill or expense from {r['counterparty'] or 'that supplier'} in {r['entity']} for "
+            f"{_money(lo)} to {_money(hi)} ({tol * 100:g}% either way), dated {r['date']} to {due.isoformat()}.",
+        ]
+        same = [b for b in bills if b["entity"] == r["entity"] and b["counterparty"] == r["counterparty"]]
+        if not same:
+            checks.append(f"There are no bills from {r['counterparty'] or 'that supplier'} anywhere in the ledger.")
+        else:
+            near = min(same, key=lambda b: (abs((date.fromisoformat(b["date"]) - rd).days),
+                                            abs(b["amount"] - r["amount"])))
+            gap = (date.fromisoformat(near["date"]) - rd).days
+            why_not = (f"it is dated {abs(gap)} days {'before' if gap < 0 else 'after'} the receipt" if not 0 <= gap <= n
+                       else "it was already matched to another receipt" if near["txn_id"] in used
+                       else f"its amount differs by {abs(near['amount'] - r['amount']) / max(r['amount'], 0.01) * 100:.1f}%")
+            checks.append(f"None matched. The closest, {_ref(near)} on {near['date']} for {_money(near['amount'])}, "
+                          f"doesn't count because {why_not}.")
+        checks.append(f"The {n} days ran out on {due.isoformat()}, on or before quarter end ({quarter_end.isoformat()}), "
+                      "so the bill is overdue rather than not yet due.")
         flags.append(_flag(
             "receipt_without_bill", r["entity"], r["month"],
             f"{r['counterparty'] or 'Supplier'}: stock received {r['date']} with no bill after {n} days",
             f"{r['doc'] or r['txn_id']} for A${r['amount']:,.2f} was received on {r['date']}. No bill from the same "
             f"supplier within {tol * 100:g}% of that amount was entered in the {n} days after. Stock is on the "
             f"books with no cost or payable to match it.",
-            r["amount"], [r["txn_id"]]))
+            r["amount"], [r["txn_id"]], checks=checks, settings=params))
     return flags
 
 
@@ -150,7 +189,12 @@ def duplicate_invoice(txns: Dict[str, dict], params: dict) -> List[dict]:
                         f"{a['doc'] or a['txn_id']} ({a['date']}) and {b['doc'] or b['txn_id']} ({b['date']}) are for "
                         f"the same customer and amount{' with the same description' if same_memo else ''}. If the "
                         f"second is a re-run, revenue and receivables are overstated by A${b['amount']:,.2f}.",
-                        b["amount"], [a["txn_id"], b["txn_id"]], account_key=b["income_account"]))
+                        b["amount"], [a["txn_id"], b["txn_id"]], account_key=b["income_account"], settings=params,
+                        checks=[f"Invoice {_ref(a)} on {a['date']} to {cp} for {_money(a['amount'])}.",
+                                f"Invoice {_ref(b)} on {b['date']} to the same customer for the same amount"
+                                f"{', with the same description' if same_memo else ''}.",
+                                f"They are {gap} day{'s' if gap != 1 else ''} apart; the rule flags pairs up to "
+                                f"{window} days apart."]))
     return flags
 
 
@@ -184,7 +228,11 @@ def bank_ledger_unmatched(gl_lines: List[dict], bank: dict, params: dict, start:
                 f"has no ledger entry",
                 f"'{b['description']}' is on the {ent} statement. No ledger cash entry for the same amount was "
                 f"dated 0-{window} days before it, so the books are missing it.",
-                abs(b["amount"]), [], bank_ids=[b["id"]]))
+                abs(b["amount"]), [], bank_ids=[b["id"]], settings=params,
+                checks=[f"Bank line {b['id']} on {b['date']}: '{b['description']}', {_money(b['amount'])} "
+                        f"{'out' if b['amount'] < 0 else 'in'}.",
+                        f"Looked for a ledger cash entry in {ent} for the same amount, dated 0 to {window} days "
+                        "before it. None found."]))
         for p in rec["unmatched_ledger"]:
             late = (end - date.fromisoformat(p["txn_date"])).days <= window
             flags.append(_flag(
@@ -192,7 +240,12 @@ def bank_ledger_unmatched(gl_lines: List[dict], bank: dict, params: dict, start:
                 f"Ledger cash entry of A${abs(p['amount']):,.2f} on {p['txn_date']} isn't on the statement",
                 ("Dated in the last days of the quarter, so it may simply not have cleared yet." if late else
                  f"No bank line for the same amount 0-{window} days later."),
-                abs(p["amount"]), [p["txn_id"]], severity="timing" if late else "issue"))
+                abs(p["amount"]), [p["txn_id"]], severity="timing" if late else "issue", settings=params,
+                checks=[f"Ledger cash entry {p['txn_id'].split('|', 1)[-1]} on {p['txn_date']} for {_money(p['amount'])}.",
+                        f"Looked for a bank line of the same amount dated 0 to {window} days later. None found.",
+                        (f"It is within {window} days of quarter end ({end.isoformat()}), so it is treated as "
+                         "timing, not an issue." if late else
+                         f"It is more than {window} days before quarter end, so it should have cleared.")]))
     return flags, recs
 
 
@@ -228,5 +281,8 @@ def cutoff_late_invoice(txns: Dict[str, dict], params: dict, end: date, months: 
             f"{t['counterparty'] or 'Customer'}: A${t['amount']:,.2f} invoiced {t['date']} for {refs[0]}",
             f"{t['doc'] or t['txn_id']} is dated after quarter end, but its description ('{t['memo']}') puts the "
             f"sale in {refs[0]}. Revenue for that month is understated by A${t['amount']:,.2f} in the ledger.",
-            t["amount"], [t["txn_id"]], account_key=t["income_account"]))
+            t["amount"], [t["txn_id"]], account_key=t["income_account"], settings=params,
+            checks=[f"Invoice {_ref(t)} is dated {t['date']}, {(d - end).days} days after quarter end "
+                    f"({end.isoformat()}); the rule checks the first {n} days.",
+                    f"Its description '{t['memo']}' refers to {refs[0]}, which is inside the quarter."]))
     return flags

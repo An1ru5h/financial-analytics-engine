@@ -14,7 +14,8 @@
     "react-markdown": "^10.1.0",
     "react-scripts": "5.0.1",
     "remark-gfm": "^4.0.1",
-    "web-vitals": "^2.1.4"
+    "web-vitals": "^2.1.4",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "scripts": {
     "start": "react-scripts start",
@@ -47,5 +48,10 @@
     "eslint-plugin-jest": "^25.7.0",
     "postcss": "^8.5.26",
     "tailwindcss": "^3.4.19"
+  },
+  "jest": {
+    "moduleNameMapper": {
+      "^(.*/)?createMaskWorker$": "<rootDir>/src/components/sandbox/masking/testMaskWorker.js"
+    }
   }
 }

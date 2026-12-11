@@ -1,2 +1,7 @@
 # Shell scripts run inside Linux containers: keep LF endings even on Windows checkouts.
 *.sh text eol=lf
+
+# The browser-masking fixture is written by backend/scripts/build_masking_fixture.py
+# with CRLF line endings (Python's csv default), and backend/tests/test_masking_fixture.py
+# compares it byte for byte. Check it out as CRLF on every OS, so Linux CI matches Windows.
+frontend/src/components/sandbox/masking/__fixtures__/*.csv text eol=crlf

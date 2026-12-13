@@ -6,6 +6,13 @@ Drivers are found by code. Each is labelled:
 - Likely: inferred (a note in the company context matches the postings, or the
   month's seasonality).
 
+Which of these count as drivers depends on what the variance is compared with:
+- Against budget, assumptions are part of the comparison, so Likely drivers are
+  shown, tagged Likely.
+- Against actuals only (this month vs the prior month), accountants work from
+  what the ledger shows, so only Confirmed drivers count. Inferred items are
+  listed separately under "Needs checking" and are never called drivers.
+
 Wording is either written by code from the drivers and the context profile,
 or by the AI from the same scrubbed facts, then checked: every $ amount must
 be in the facts and every cited transaction must be one it was given.
@@ -186,16 +193,52 @@ def _exception_drivers(v: dict, flags: List[dict]) -> List[dict]:
     return out
 
 
-def drivers(v: dict, gl_lines: List[dict], flags: List[dict], notes: List[dict]) -> List[dict]:
+COMPARISONS = {
+    "budget": "Against budget: assumptions are part of the comparison, so inferred drivers are shown, tagged Likely",
+    "actuals": "Against actuals only: drivers are Confirmed from the ledger; inferred items are listed to check, "
+               "not counted as drivers",
+}
+
+
+def comparison(v: dict) -> str:
+    """'budget' when the variance is material against budget, so assumptions come
+    into the comparison; otherwise 'actuals' (it is material only against the
+    prior month, or there is no budget)."""
+    return "budget" if v.get("material_budget") else "actuals"
+
+
+def _to_check(d: dict) -> dict:
+    why = d["reason"].removeprefix("Likely, not proven: ")
+    return {"kind": d["kind"], "status": "Needs checking", "label": d["label"], "txn_ids": d["txn_ids"],
+            "note": d.get("note"),
+            "reason": ("Needs checking, not counted as a driver because this compares actuals with actuals: "
+                       + why)}
+
+
+def explain_variance(v: dict, gl_lines: List[dict], flags: List[dict], notes: List[dict],
+                     basis: Optional[str] = None) -> Dict[str, object]:
+    """{'comparison', 'drivers', 'to_check'} for one variance."""
+    basis = basis or comparison(v)
     this = [l for l in gl_lines if l["entity"] == v["entity"] and l["month"] == v["month"]
             and l["account_key"] == v["account_key"]]
     prior = [l for l in gl_lines if v["prior_month"] and l["entity"] == v["entity"]
              and l["month"] == v["prior_month"] and l["account_key"] == v["account_key"]]
     cps = _counterparty_drivers(v, this, prior)
     special = _exception_drivers(v, flags) + _context_drivers(v, this, prior, notes)
+    to_check: List[dict] = []
+    if basis == "actuals":
+        to_check = [_to_check(d) for d in special if d["status"] != "Confirmed"]
+        special = [d for d in special if d["status"] == "Confirmed"]
     picked = special[:3] + cps[:MAX_DRIVERS - min(len(special), 3)]
     picked.sort(key=lambda d: (d["status"] != "Confirmed", -abs(d["impact"])))
-    return picked[:MAX_DRIVERS]
+    return {"comparison": basis, "drivers": picked[:MAX_DRIVERS], "to_check": to_check}
+
+
+def drivers(v: dict, gl_lines: List[dict], flags: List[dict], notes: List[dict],
+            basis: str = "budget") -> List[dict]:
+    """The drivers alone. The default keeps Likely drivers; pass basis='actuals'
+    (or use explain_variance) for a comparison against actuals."""
+    return explain_variance(v, gl_lines, flags, notes, basis)["drivers"]
 
 
 def signature(ds: List[dict]) -> str:
@@ -203,7 +246,7 @@ def signature(ds: List[dict]) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 
-def code_wording(v: dict, ds: List[dict], profile: Dict[str, str]) -> str:
+def code_wording(v: dict, ds: List[dict], profile: Dict[str, str], to_check: Optional[List[dict]] = None) -> str:
     parts = [f"{v['entity']} {v['account']} was {_money(v['actual'])} in {_mon(v['month'])}"]
     if v["var_budget"] is not None:
         pct = f" ({abs(v['var_budget_pct']):.1f}%)" if v["var_budget_pct"] is not None else ""
@@ -223,6 +266,11 @@ def code_wording(v: dict, ds: List[dict], profile: Dict[str, str]) -> str:
         text += f" {lead} {likely[0]['note']}"
         if not text.endswith("."):
             text += "."
+    if to_check:
+        n = len(to_check)
+        text += (f" {n} item{'s' if n != 1 else ''} to check: {'they match' if n != 1 else 'it matches'} your notes, "
+                 f"but the ledger doesn't confirm {'them' if n != 1 else 'it'}, so "
+                 f"{'they are' if n != 1 else 'it is'} not counted as {'drivers' if n != 1 else 'a driver'}.")
     owner = ctx.owner_for(profile, v["entity"])
     if owner:
         text += f" Budget owner: {owner}."
@@ -237,6 +285,7 @@ SYSTEM = (
     "Write money as A$1,234. Only quote amounts that appear in the facts. "
     "Drivers marked Confirmed come straight from the data: state them plainly. "
     "Drivers marked Likely are inferences from the company's own context notes: say 'likely' when you use them. "
+    "If no driver is marked Likely, explain the variance from the Confirmed drivers only and suggest no other cause. "
     "Use the company context to make the wording specific to this business. "
     "Describe each driver the way its description does: a flag from a rule is a flagged item, not a correction. "
     "Never write transaction ids in the explanation; list them only in cited_txn_ids. "

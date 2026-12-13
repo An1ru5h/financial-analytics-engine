@@ -589,7 +589,8 @@ export function ContextStep({ session, busy, onSave }) {
     <div>
       <StepHeader number={3} title="Tell Sidwell about the company">
         Seven short answers. They are used in the wording of every explanation, and any link between a note and the numbers
-        is always marked “Likely”, never “Confirmed”.
+        is always marked “Likely”, never “Confirmed”. When a month is compared with actuals rather than budget, those
+        links are listed to check and not counted as drivers.
         {isSample && ' The sample company’s answers are filled in; edit them to see the explanations change.'}
       </StepHeader>
       <div className="grid md:grid-cols-2 gap-4">

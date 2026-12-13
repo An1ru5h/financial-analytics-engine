@@ -1,6 +1,7 @@
 """The company context profile: seven short answers that every explanation
 draws on. Matching a note to transactions is plain word overlap, so the link
-between a note and a driver is always shown as "Likely", never "Confirmed"."""
+between a note and a driver is always shown as "Likely" (or, against actuals,
+"Needs checking"), never "Confirmed"."""
 from __future__ import annotations
 
 import re

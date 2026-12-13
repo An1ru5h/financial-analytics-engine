@@ -3,7 +3,54 @@ import { aud, audSigned, Badge, Button, Card, monthName, Stat, StatusBadge, Step
 
 const FIGURES = ['Revenue', 'COGS', 'Gross margin', 'Operating expenses', 'Net profit', 'Closing cash'];
 
-export function TieOutStep({ session, onOpenSource, onNext }) {
+const ACTION_TONES = { open: 'slate', investigating: 'amber', explained: 'green', needs_adjustment: 'red' };
+const DEFAULT_STATUSES = [
+  { id: 'open', label: 'Open' }, { id: 'investigating', label: 'Investigating' },
+  { id: 'explained', label: 'Explained' }, { id: 'needs_adjustment', label: 'Needs adjustment' },
+];
+
+// What the reviewer did about a flag or a figure that doesn't match. Saved to
+// the audit log (and its hash chain) with who, when and the note.
+export function ActionControl({ kind, itemId, action, statuses, busy, onSave, label }) {
+  const n = useNames();
+  const list = statuses && statuses.length ? statuses : DEFAULT_STATUSES;
+  const current = action?.status || 'open';
+  const [status, setStatus] = useState(current);
+  const [note, setNote] = useState('');
+  const [editing, setEditing] = useState(false);
+  const changed = status !== current || note.trim() !== '';
+  const save = async () => {
+    await onSave(kind, itemId, status, note);
+    setNote('');
+    setEditing(false);
+  };
+  return (
+    <div className="mt-3 rounded-xl border border-slate-200 p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label || 'What was done'}</span>
+        <Badge tone={ACTION_TONES[current]}>{action?.label || 'Open'}</Badge>
+        {action && <span className="text-[11px] text-slate-500">by {action.by} · {action.at.replace('T', ' ').replace('+00:00', ' UTC')}</span>}
+        {!editing && <Button variant="link" className="!text-xs ml-auto" onClick={() => setEditing(true)}>Record what you did</Button>}
+      </div>
+      {action?.note && <p className="text-xs text-slate-700 mt-1">Note: {n(action.note)}</p>}
+      {editing && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status"
+            className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm">
+            {list.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+          </select>
+          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} aria-label="Note"
+            placeholder="What you did or found (optional)"
+            className="flex-1 min-w-[180px] border border-slate-300 rounded-lg px-3 py-1.5 text-sm" />
+          <Button className="!py-1.5" onClick={save} disabled={busy || !changed}>Save to audit log</Button>
+          <Button variant="secondary" className="!py-1.5" onClick={() => { setEditing(false); setStatus(current); setNote(''); }}>Cancel</Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function TieOutStep({ session, busy, onOpenSource, onSetAction, onNext }) {
   const n = useNames();
   const r = session.results;
   const tabs = r.multi_entity ? [...r.entities, 'Group'] : r.entities;
@@ -92,6 +139,30 @@ export function TieOutStep({ session, onOpenSource, onNext }) {
           </tbody>
         </table>
       </div>
+      {onSetAction && r.tieout.some((t) => t.status === 'mismatch') && (
+        <div className="mt-6">
+          <h3 className="text-sm font-semibold text-slate-900">Figures that don’t match: what was done</h3>
+          <p className="text-xs text-slate-500 mt-0.5 mb-2">Record the status of each one and a note. Every change goes into the audit log.</p>
+          <div className="space-y-2">
+            {r.tieout.filter((t) => t.status === 'mismatch').map((t) => {
+              const tid = `${t.entity}|${t.month}|${t.figure}`;
+              return (
+                <Card key={tid} className="p-3.5">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <button type="button" className="text-sm font-semibold text-slate-900 hover:underline text-left" onClick={() => open(t)}>
+                      {t.entity} · {t.figure} · {monthName(t.month)}
+                    </button>
+                    <span className="text-sm tabular-nums">Reported {aud(t.reported)}, ledger {aud(t.calculated)} <Badge tone="red">{audSigned(t.difference)}</Badge></span>
+                  </div>
+                  {t.explained_by && <p className="text-xs text-slate-600 mt-1">{n(t.explained_by.text)}</p>}
+                  <ActionControl key={`${tid}-${t.action?.at || ''}`} kind="tieout" itemId={tid} action={t.action}
+                    statuses={session.action_statuses} busy={busy} onSave={onSetAction} />
+                </Card>
+              );
+            })}
+          </div>
+        </div>
+      )}
       <div className="mt-5"><Button onClick={onNext}>See what didn’t tie</Button></div>
     </div>
   );
@@ -130,7 +201,7 @@ function WhyPanel({ f, settings, onEditRule }) {
   );
 }
 
-export function ExceptionsStep({ session, onOpenSource, onEditRule, onNext }) {
+export function ExceptionsStep({ session, busy, onOpenSource, onEditRule, onSetAction, onNext }) {
   const n = useNames();
   const r = session.results;
   const flags = r.exceptions;
@@ -148,8 +219,9 @@ export function ExceptionsStep({ session, onOpenSource, onEditRule, onNext }) {
   return (
     <div>
       <StepHeader number={5} title="What didn’t tie">
-        Each rule runs over every transaction and every flag links to the exact lines behind it. Change a rule’s settings
-        in the audit step and re-run to see the result move.
+        Each rule runs over every transaction and every flag links to the exact lines behind it. Record what you did
+        about each flag; it goes into the audit log. Change a rule’s settings in the audit step and re-run to see the
+        result move.
       </StepHeader>
       <div className="grid md:grid-cols-4 gap-3 mb-5">
         {rules.map((rule) => (
@@ -189,6 +261,10 @@ export function ExceptionsStep({ session, onOpenSource, onEditRule, onNext }) {
               </div>
             </div>
             {openWhy[f.id] && <WhyPanel f={f} settings={flagSettings(f, session.rules)} onEditRule={onEditRule} />}
+            {onSetAction && (
+              <ActionControl key={`${f.id}-${f.action?.at || ''}`} kind="flag" itemId={f.id} action={f.action}
+                statuses={session.action_statuses} busy={busy} onSave={onSetAction} />
+            )}
           </Card>
         ))}
       </div>
@@ -264,10 +340,15 @@ function VarianceCard({ v, onOpenSource, onSignOff, busy }) {
   const [note, setNote] = useState('');
   const so = v.signoff || { status: 'draft' };
   const drivers = v.drivers;
+  const toCheck = v.to_check || [];
+  const againstActuals = v.comparison === 'actuals';
   const openDriver = (d) => onOpenSource({
     kind: 'driver', title: d.label, value: d.impact,
     text: d.reason || (d.status === 'Confirmed' ? 'Confirmed: read straight off the data.' : 'Likely: inferred from your company context or the month’s pattern.'),
     txn_ids: d.txn_ids, cited: d.txn_ids,
+  });
+  const openCheck = (c) => onOpenSource({
+    kind: 'driver', title: c.label, value: null, text: c.reason, txn_ids: c.txn_ids, cited: [],
   });
   return (
     <Card className="p-5">
@@ -289,6 +370,13 @@ function VarianceCard({ v, onOpenSource, onSignOff, busy }) {
         <div><p className="text-[11px] text-slate-500">Prior month</p><p>{v.prior == null ? '—' : aud(v.prior, { cents: false })}</p></div>
         <div><p className="text-[11px] text-slate-500">vs prior month</p><p className={v.material_prior ? 'font-semibold text-rose-700' : ''}>{audSigned(v.var_prior)}</p></div>
       </div>
+      {v.comparison && (
+        <p className="mt-2 text-[11px] text-slate-500">
+          {againstActuals
+            ? 'Compared with actuals (the prior month): Confirmed drivers only, read straight off the ledger.'
+            : 'Compared with budget: assumptions come in, so inferred drivers are shown and tagged Likely.'}
+        </p>
+      )}
 
       <blockquote className="mt-4 text-sm text-slate-800 leading-relaxed border border-slate-200 rounded-xl p-3.5 bg-slate-50">
         {n(v.wording.text)}
@@ -318,6 +406,24 @@ function VarianceCard({ v, onOpenSource, onSignOff, busy }) {
         </tbody>
       </table>
 
+      {toCheck.length > 0 && (
+        <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50/40 p-3.5">
+          <p className="text-sm font-semibold text-slate-900">Needs checking</p>
+          <p className="text-[11px] text-slate-600 mt-0.5">Not drivers. These match your notes, but the ledger doesn’t confirm them, so they aren’t counted in a comparison with actuals.</p>
+          <ul className="mt-2 space-y-2 text-sm">
+            {toCheck.map((c, i) => (
+              <li key={i} className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="flex items-start gap-2"><StatusBadge status={c.status} /><span className="text-slate-800">{n(c.label)}</span></div>
+                  <p className="text-[11px] text-slate-500 mt-0.5 ml-1 leading-snug">{n(c.reason)}</p>
+                </div>
+                <Button variant="link" className="shrink-0" onClick={() => openCheck(c)}>{c.txn_ids.length} txns</Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {so.status !== 'signed_off' && (
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional note for the sign-off"
@@ -337,7 +443,9 @@ export function ExplainStep({ session, busy, onOpenSource, onSignOff, onAiPrevie
     <div>
       <StepHeader number={6} title="Why the numbers moved">
         Every material variance against budget or the prior month, with its top drivers and their $ impact.
-        “Confirmed” comes straight from the data; “Likely” is inferred. Nothing counts as final until a person signs it off.
+        “Confirmed” comes straight from the data. Against budget, inferred drivers are shown and tagged “Likely”; against
+        actuals only, drivers are Confirmed and anything inferred is listed separately to check. Nothing counts as final
+        until a person signs it off.
       </StepHeader>
       <AiToggle session={session} busy={busy} onPreview={onAiPreview} onToggle={onAiToggle} />
       <p className="text-sm text-slate-600 mb-3">{signed} of {vs.length} signed off</p>

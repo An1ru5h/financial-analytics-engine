@@ -339,7 +339,7 @@ def save_context(s: SandboxSession, answers: Dict[str, str], by: str = "") -> No
 # --- steps 4-6: the run -----------------------------------------------------------------------
 
 def _wording(s: SandboxSession, v: dict, ds: List[dict], fixture: Dict[str, dict], cache: Dict[str, dict]) -> dict:
-    code = {"text": explain.code_wording(v, ds, s.context), "by": "code", "note": None,
+    code = {"text": explain.code_wording(v, ds, s.context, v.get("to_check")), "by": "code", "note": None,
             "checked": None, "basis": "Written by code from the figures and drivers above"}
     if not s.ai_enabled:
         return code
@@ -440,8 +440,11 @@ def run(s: SandboxSession, by: str = "", reason: str = "Run requested") -> dict:
     for v in all_vars:
         if not v["material"]:
             continue
-        ds = explain.drivers(v, gl, flags, notes)
+        got = explain.explain_variance(v, gl, flags, notes)
+        ds = got["drivers"]
+        v["comparison"] = got["comparison"]
         v["drivers"] = ds
+        v["to_check"] = got["to_check"]
         v["signature"] = explain.signature(ds)
         v["wording"] = _wording(s, v, ds, fixture, cache)
         material.append(v)
@@ -456,6 +459,11 @@ def run(s: SandboxSession, by: str = "", reason: str = "Run requested") -> dict:
     for v in material:
         so = s.signoffs.get(v["key"])
         v["signoff"] = so or {"status": "draft"}
+    for f in flags:
+        f["action"] = s.actions.get(_action_key("flag", f["id"]))
+    for r in rows:
+        if r["status"] == "mismatch":
+            r["action"] = s.actions.get(_action_key("tieout", _tieout_id(r)))
 
     compared = [r for r in rows if r["status"] != "not_reported"]
     s.results = {
@@ -504,7 +512,10 @@ def run(s: SandboxSession, by: str = "", reason: str = "Run requested") -> dict:
     before = (previous or {}).get("variance_counts", {}).get("material")
     audit.append(s.audit, "6. Explanations", "Found and explained material variances",
                  data={"variance_lines": len(all_vars), "context_notes": len(notes),
-                       "wording": "AI" if s.ai_enabled else "code"},
+                       "wording": "AI" if s.ai_enabled else "code",
+                       "against_budget": sum(v["comparison"] == "budget" for v in material),
+                       "against_actuals_confirmed_only": sum(v["comparison"] == "actuals" for v in material),
+                       "items_to_check": sum(len(v["to_check"]) for v in material)},
                  rule=rule_params("materiality"), reason=reason,
                  outcome=f"{len(material)} material" + (f" (was {before})" if before is not None and before != len(material) else ""),
                  by=by)
@@ -587,6 +598,70 @@ def sign_off(s: SandboxSession, key: str, by: str, note: str = "") -> dict:
     return so
 
 
+# --- what was done about a flag or a figure that doesn't match ---------------------------------
+
+ACTION_STATUSES = {"open": "Open", "investigating": "Investigating", "explained": "Explained",
+                   "needs_adjustment": "Needs adjustment"}
+MAX_ACTION_NOTE = 500
+
+
+def _action_key(kind: str, item_id: str) -> str:
+    return f"{kind}:{item_id}"
+
+
+def _tieout_id(r: dict) -> str:
+    return f"{r['entity']}|{r['month']}|{r['figure']}"
+
+
+def set_action(s: SandboxSession, kind: str, item_id: str, status: str, note: str = "", by: str = "") -> dict:
+    """Record what the reviewer did about one flag (kind 'flag') or one figure that
+    doesn't match what was reported (kind 'tieout'). Each change is an audit entry,
+    so it is in the hash chain and the exports."""
+    if not s.results:
+        raise StepError("Run the review first.")
+    if status not in ACTION_STATUSES:
+        raise StepError(f"Status must be one of: {', '.join(ACTION_STATUSES.values())}.")
+    note = (note or "").strip()[:MAX_ACTION_NOTE]
+    if kind == "flag":
+        item = next((f for f in s.results["exceptions"] if f["id"] == item_id), None)
+        if item is None:
+            raise StepError("That flag isn't in the current results.")
+        step = "5. Exceptions"
+        data = {"flag": item["id"], "rule": item["rule"], "entity": item["entity"], "month": item["month"],
+                "amount": item["amount"]}
+        what = item["title"]
+    elif kind == "tieout":
+        item = next((r for r in s.results["tieout"] if r["status"] == "mismatch" and _tieout_id(r) == item_id), None)
+        if item is None:
+            raise StepError("That figure isn't a mismatch in the current results.")
+        step = "4. Tie-out"
+        data = {"figure": item["figure"], "entity": item["entity"], "month": item["month"],
+                "reported": item["reported"], "calculated": item["calculated"], "difference": item["difference"]}
+        what = f"{item['entity']} {item['figure']} {item['month']}"
+    else:
+        raise StepError("Actions can be recorded on a flag or on a figure that doesn't match.")
+    key = _action_key(kind, item_id)
+    previous = s.actions.get(key)
+    act = {"status": status, "label": ACTION_STATUSES[status], "note": note, "by": by or "Reviewer",
+           "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    s.actions[key] = act
+    item["action"] = act
+    audit.append(s.audit, step, f"Recorded action: {act['label']}",
+                 data={**data, "item": what, "previous_status": previous["label"] if previous else None},
+                 reason=note or "No note", outcome=act["label"], by=by)
+    return act
+
+
+def _action_counts(s: SandboxSession) -> Dict[str, int]:
+    r = s.results
+    items = [f.get("action") for f in r["exceptions"]] + \
+        [x.get("action") for x in r["tieout"] if x["status"] == "mismatch"]
+    counts = {label: 0 for label in ACTION_STATUSES.values()}
+    for a in items:
+        counts[(a or {}).get("label", "Open")] += 1
+    return counts
+
+
 def log_export(s: SandboxSession, by: str = "") -> None:
     audit.append(s.audit, "8. Summary", "Exported summary to PDF", reason="Requested by the user", by=by)
 
@@ -609,6 +684,7 @@ def summary(s: SandboxSession) -> Optional[dict]:
         "issues_by_rule": r["exception_counts"]["by_rule"],
         "explanations": len(r["variances"]),
         "signed_off": signed,
+        "actions": _action_counts(s),
         "audit_entries": len(s.audit),
         "audit_chain_ok": audit.verify(s.audit),
     }
@@ -625,6 +701,7 @@ def state(s: SandboxSession) -> dict:
         "sensitive_candidates": sensitive_candidates(s) if (s.raw.get("gl") or s.data.get("gl")) else [],
         "context": s.context or ctx.blank(), "context_saved": s.context_saved, "questions": ctx.QUESTIONS,
         "rules": rules.catalogue(s.params), "ai_enabled": s.ai_enabled,
+        "action_statuses": [{"id": k, "label": v} for k, v in ACTION_STATUSES.items()],
         "results": s.results, "summary": summary(s), "audit": s.audit,
         "entities": (s.data.get("gl") or s.raw.get("gl") or {}).get("entities", []),
     }

@@ -46,6 +46,7 @@ class SandboxSession:
     results: Optional[dict] = None
     first_results_at: Optional[float] = None
     signoffs: Dict[str, dict] = field(default_factory=dict)
+    actions: Dict[str, dict] = field(default_factory=dict)  # "flag:<id>" or "tieout:<entity|month|figure>"
     audit: List[dict] = field(default_factory=list)
     lock: threading.RLock = field(default_factory=threading.RLock)
 

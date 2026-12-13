@@ -121,6 +121,16 @@ export function AuditStep({ session, busy, hasMapping, onSaveRule, onNext }) {
   );
 }
 
+function ActionNote({ action }) {
+  const n = useNames();
+  return (
+    <span className="ml-1.5 text-slate-600">
+      {' '}<Badge tone={action ? 'blue' : 'slate'}>{action ? action.label : 'Open'}</Badge>
+      {action?.note ? <span> {n(action.note)} ({action.by})</span> : null}
+    </span>
+  );
+}
+
 export function SummaryStep({ session, busy, hasMapping, payloadInfo, onExport, onEnd }) {
   const n = useNames();
   const downloadReceipt = () => downloadText(`sidwell-data-handling-${session.quarter}-${session.id.slice(0, 8)}.json`,
@@ -154,6 +164,7 @@ export function SummaryStep({ session, busy, hasMapping, payloadInfo, onExport, 
                 <li key={`${t.entity}${t.month}${t.figure}`}>
                   <span className="font-medium">{t.entity} · {t.figure} · {monthName(t.month)}</span>: reported {aud(t.reported)}, ledger {aud(t.calculated)} ({audSigned(t.difference)}).
                   {t.explained_by && <span className="text-slate-600"> {n(t.explained_by.text)}</span>}
+                  <ActionNote action={t.action} />
                 </li>
               ))}
             </ul>
@@ -164,10 +175,16 @@ export function SummaryStep({ session, busy, hasMapping, payloadInfo, onExport, 
           <h3 className="text-sm font-bold text-slate-900 mb-2">Issues found</h3>
           {issues.length === 0 ? <p className="text-sm text-slate-600">None.</p> : (
             <ul className="text-sm space-y-1.5">
-              {issues.map((f) => <li key={f.id}><span className="font-medium">Rule {f.letter} · {f.entity}</span>: {n(f.title)} ({aud(f.amount)})</li>)}
+              {issues.map((f) => <li key={f.id}><span className="font-medium">Rule {f.letter} · {f.entity}</span>: {n(f.title)} ({aud(f.amount)})<ActionNote action={f.action} /></li>)}
             </ul>
           )}
         </Card>
+
+        {s.actions && (
+          <p className="text-xs text-slate-600">
+            What was done about flags and figures that don’t match: {Object.entries(s.actions).map(([k, c]) => `${k} ${c}`).join(' · ')}.
+          </p>
+        )}
 
         <Card className="p-5">
           <h3 className="text-sm font-bold text-slate-900 mb-2">Explanations</h3>

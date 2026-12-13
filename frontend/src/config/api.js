@@ -116,6 +116,7 @@ export const API_ENDPOINTS = {
   sandboxAiPayload: (id) => `${API_BASE_URL}/api/sandbox/sessions/${id}/ai-payload`,
   sandboxAi: (id) => `${API_BASE_URL}/api/sandbox/sessions/${id}/ai`,
   sandboxSignoff: (id) => `${API_BASE_URL}/api/sandbox/sessions/${id}/signoff`,
+  sandboxActions: (id) => `${API_BASE_URL}/api/sandbox/sessions/${id}/actions`,
   sandboxTransactions: (id) => `${API_BASE_URL}/api/sandbox/sessions/${id}/transactions`,
   sandboxExport: (id) => `${API_BASE_URL}/api/sandbox/sessions/${id}/export`,
   sandboxMaskingRules: `${API_BASE_URL}/api/sandbox/masking-rules`,

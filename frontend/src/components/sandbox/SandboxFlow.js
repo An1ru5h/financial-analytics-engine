@@ -288,6 +288,12 @@ export default function SandboxFlow({ canUseOwnFiles = false, onRequestSignIn, o
   };
   const saveRule = (ruleId, params) => call(() => apiFetch(API_ENDPOINTS.sandboxRule(id, ruleId), { method: 'PATCH', body: { params }, timeoutMs: RUN_TIMEOUT_MS }));
   const signOff = (key, note) => call(() => apiFetch(API_ENDPOINTS.sandboxSignoff(id), { method: 'POST', body: { key, note } }));
+  // What the reviewer did about a flag or a figure that doesn't match. The note is
+  // masked here first, so a real name typed into it never reaches the server.
+  const setAction = (kind, itemId, status, note) => call(async () => {
+    const masked = await masking.maskNote(note);
+    return apiFetch(API_ENDPOINTS.sandboxActions(id), { method: 'POST', body: { kind, id: itemId, status, note: masked } });
+  });
   const setAi = (enabled) => call(() => apiFetch(API_ENDPOINTS.sandboxAi(id), { method: 'PATCH', body: { enabled }, timeoutMs: RUN_TIMEOUT_MS }))
     .then(() => setAiDialog(null));
   const previewAi = async (enabling) => {
@@ -409,8 +415,8 @@ export default function SandboxFlow({ canUseOwnFiles = false, onRequestSignIn, o
               onRemask={runMask} onUploadMasked={uploadMasked} onBack={() => setStep(0)} />
           )}
           {step === 2 && session && <ContextStep session={session} busy={busy} onSave={saveContext} />}
-          {step === 3 && session?.results && <TieOutStep session={session} onOpenSource={openSource} onNext={() => go(4)} />}
-          {step === 4 && session?.results && <ExceptionsStep session={session} onOpenSource={openSource} onEditRule={editRule} onNext={() => go(5)} />}
+          {step === 3 && session?.results && <TieOutStep session={session} busy={busy} onOpenSource={openSource} onSetAction={setAction} onNext={() => go(4)} />}
+          {step === 4 && session?.results && <ExceptionsStep session={session} busy={busy} onOpenSource={openSource} onEditRule={editRule} onSetAction={setAction} onNext={() => go(5)} />}
           {step === 5 && session?.results && (
             <ExplainStep session={session} busy={busy} onOpenSource={openSource} onSignOff={signOff}
               onAiPreview={() => previewAi(false)} onAiToggle={toggleAi} onNext={() => go(6)} />

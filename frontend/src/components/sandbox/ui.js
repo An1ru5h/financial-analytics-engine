@@ -66,6 +66,7 @@ export function Badge({ tone = 'slate', children, title }) {
 export function StatusBadge({ status }) {
   if (status === 'Confirmed') return <Badge tone="green" title="Read straight off the data">Confirmed</Badge>;
   if (status === 'Likely') return <Badge tone="amber" title="Inferred, for example from your company context">Likely</Badge>;
+  if (status === 'Needs checking') return <Badge tone="blue" title="Matches your notes, but the ledger doesn't confirm it">Needs checking</Badge>;
   return <Badge>{status}</Badge>;
 }
 

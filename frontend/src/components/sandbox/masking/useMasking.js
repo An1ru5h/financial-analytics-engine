@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch, API_ENDPOINTS } from '../../../config/api';
 import createMaskWorker from './createMaskWorker';
-import { makeUnmask } from './maskCore';
+import { compilePatterns, makeUnmask, maskText, nameRegex } from './maskCore';
 
 let seq = 0;
 
@@ -62,8 +62,18 @@ export default function useMasking() {
   const adopt = useCallback((names) => commit({ ...mappingRef.current, ...(names || {}) }), [commit]);
   const reset = useCallback(() => commit({}), [commit]);
 
+  /** Mask a short note typed on a screen (names, then personal data) before it is sent. */
+  const maskNote = useCallback(async (text) => {
+    const t = (text || '').trim();
+    if (!t) return t;
+    const r = await rules();
+    const mapping = mappingRef.current;
+    const lookup = new Map(Object.entries(mapping).map(([k, v]) => [k.toLowerCase(), v]));
+    return maskText(t, lookup, nameRegex(Object.keys(mapping)), compilePatterns(r), {});
+  }, [rules]);
+
   const unmask = useMemo(() => makeUnmask(mappingRef.current), [version]); // eslint-disable-line react-hooks/exhaustive-deps
   const hasMapping = useMemo(() => Object.keys(mappingRef.current).length > 0, [version]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { mask, commit, adopt, reset, unmask, hasMapping };
+  return { mask, commit, adopt, reset, unmask, hasMapping, maskNote };
 }

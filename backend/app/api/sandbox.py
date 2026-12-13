@@ -13,7 +13,7 @@ from __future__ import annotations
 from fastapi.concurrency import run_in_threadpool
 
 import json
-from typing import Dict, List, Optional
+from typing import Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
@@ -70,6 +70,13 @@ class AiIn(BaseModel):
 class SignoffIn(BaseModel):
     key: str
     note: str = ""
+
+
+class ActionIn(BaseModel):
+    kind: Literal["flag", "tieout"]
+    id: str = Field(..., max_length=2000)
+    status: Literal["open", "investigating", "explained", "needs_adjustment"]
+    note: str = Field("", max_length=2000)
 
 
 class TxnQuery(BaseModel):
@@ -297,6 +304,14 @@ def sign_off(sid: str, body: SignoffIn, user: Optional[AuthenticatedUser] = Depe
     s = _session(sid, user)
     with s.lock:
         _step(pipeline.sign_off, s, body.key, _who(user), body.note)
+        return pipeline.state(s)
+
+
+@router.post("/sessions/{sid}/actions")
+def set_action(sid: str, body: ActionIn, user: Optional[AuthenticatedUser] = Depends(get_optional_current_user)):
+    s = _session(sid, user)
+    with s.lock:
+        _step(pipeline.set_action, s, body.kind, body.id, body.status, body.note, _who(user))
         return pipeline.state(s)
 
 

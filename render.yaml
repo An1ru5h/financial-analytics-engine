@@ -43,7 +43,7 @@ services:
       - key: AUTH_OPTIONAL
         value: "false"
       - key: CORS_ORIGINS
-        value: https://sidwell.web.app,https://sidwell.firebaseapp.com
+        value: https://sidwell.web.app,https://sidwell.firebaseapp.com,https://thesidwell.web.app,https://thesidwell.firebaseapp.com
       - key: FIREBASE_PROJECT_ID
         value: gen-lang-client-0909859049
       - key: FRONTEND_BASE_URL

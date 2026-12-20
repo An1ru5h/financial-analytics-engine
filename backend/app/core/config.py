@@ -244,6 +244,7 @@ class Settings:
             "CORS_ORIGINS",
             "http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,"
             "https://sidwell.web.app,https://sidwell.firebaseapp.com,"
+            "https://thesidwell.web.app,https://thesidwell.firebaseapp.com,"
             "https://sidwell.ai,https://www.sidwell.ai",
         ).split(",")
         if origin.strip()
